@@ -182,13 +182,13 @@ test('the actual principal PDF table prints Saturday lunch as No aplica without 
     schedule: settings, device: { name: 'Pruebas' }, includeBreaks: true });
   assert.equal(tables.length, 1);
   const table = tables[0];
-  const lunch = table.head[0].indexOf('Almuerzo');
-  const breakfast = table.head[0].indexOf('Desayuno');
-  assert.equal(table.body[0][lunch], '45 min (+15)');
+  const lunch = table.head[0].indexOf('Almuerzo\nSalida / regreso');
+  const breakfast = table.head[0].indexOf('Desayuno\nSalida / regreso');
+  assert.equal(table.body[0][lunch], '13:00 / 13:45\n45 min (+15)');
   assert.equal(table.body[1][lunch], 'No aplica');
-  assert.equal(table.body[1][breakfast], '30 min (+0)');
+  assert.equal(table.body[1][breakfast], '10:00 / 10:30\n30 min (+0)');
   assert.equal(table.body[1].at(-1), 'A tiempo');
-  assert.equal(table.body[2][lunch], '30 min (+0)');
+  assert.equal(table.body[2][lunch], '13:00 / 13:30\n30 min (+0)');
   assert.equal(doc.getNumberOfPages(), 1);
   assert.equal(texts.some(text => /Detalle de checadas|DATOS FICTICIOS|AJUSTE PROPUESTO/i.test(text)), false);
   assert.ok(doc.lastAutoTable.columns.reduce((sum, column) => sum + column.width, 0) <= 713);

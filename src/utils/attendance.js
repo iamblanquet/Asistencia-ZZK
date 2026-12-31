@@ -436,7 +436,9 @@ function analyzeBreaks(records, dateKey, scheduledEnd, settings) {
     ));
     if (returnIndex === -1) {
       incompleteBreaks += 1;
-      breakDetails.push({ id: window.id, name: window.name, durationMinutes: 0, allowedMinutes: window.allowedMinutes, excessMinutes: 0, status: 'Incompleto' });
+      breakDetails.push({ id: window.id, name: window.name,
+        exitTimestamp: exit.timestamp.toISOString(), returnTimestamp: null,
+        durationMinutes: 0, allowedMinutes: window.allowedMinutes, excessMinutes: 0, status: 'Incompleto' });
       continue;
     }
     const returned = records[returnIndex];
@@ -447,7 +449,9 @@ function analyzeBreaks(records, dateKey, scheduledEnd, settings) {
     breakMinutes += durationMinutes;
     breakExcessMinutes += excessMinutes;
     lastEventWasBreakReturn = returnIndex === records.length - 1;
-    breakDetails.push({ id: window.id, name: window.name, durationMinutes, allowedMinutes: window.allowedMinutes, excessMinutes, status: excessMinutes > 0 ? 'Exceso' : 'Correcto' });
+    breakDetails.push({ id: window.id, name: window.name,
+      exitTimestamp: exit.timestamp.toISOString(), returnTimestamp: returned.timestamp.toISOString(),
+      durationMinutes, allowedMinutes: window.allowedMinutes, excessMinutes, status: excessMinutes > 0 ? 'Exceso' : 'Correcto' });
   }
   if (!isBreakApplicable(dateKey, 'almuerzo')) {
     breakDetails.push({ id: 'almuerzo', name: 'Almuerzo', applicable: false,

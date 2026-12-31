@@ -2896,7 +2896,7 @@ function drawAsistoPdfBrand(doc, x, y) {
   doc.line(x + 114, y + 2, x + 114, y + 30);
 }
 
-function drawSummaryPage(doc, { totals, range, device, includeBreaks = false }) {
+function drawSummaryPage(doc, { totals, range, device }) {
   const generatedAt = new Date();
 
   // Top accent bar Grafito + Naranja ITZ
@@ -2975,7 +2975,6 @@ function drawSummaryPage(doc, { totals, range, device, includeBreaks = false }) 
     'No.', 'Colaborador', 'Días', 'Tiempo Trab.', 'Decimales',
     'Retardos', 'Min. Tarde', 'S. Temp.', 'H. Extra', 'Días Incom.'
   ];
-  if (includeBreaks) tableHeaders.splice(9, 0, 'Desc. extra');
 
   const tableBody = totals.map((row) => {
     const values = [
@@ -2990,7 +2989,6 @@ function drawSummaryPage(doc, { totals, range, device, includeBreaks = false }) 
       durationLabel(row.overtimeMinutes),
       row.incompleteDays,
     ];
-    if (includeBreaks) values.splice(9, 0, durationLabel(row.breakExcessMinutes));
     return values;
   });
 
@@ -3041,13 +3039,16 @@ function drawSummaryPage(doc, { totals, range, device, includeBreaks = false }) 
   doc.text('ASISTO | Reporte consolidado del periodo para procesamiento administrativo.', 396, signatureY + 65, { align: 'center' });
 }
 
-function breakDetailLabel(row, breakId) {
+function breakDetailLabel(row, breakId, includeTimes = false) {
   if (!row.breakRulesApplied) return '-';
   const detail = (row.breakDetails || []).find(item => item.id === breakId);
   if (!detail) return '-';
   if (detail.status === 'No aplica') return 'No aplica';
-  if (detail.status === 'Incompleto') return 'Incompleto';
-  return `${detail.durationMinutes} min (+${detail.excessMinutes})`;
+  const label = detail.status === 'Incompleto' ? 'Incompleto' : `${detail.durationMinutes} min (+${detail.excessMinutes})`;
+  if (!includeTimes) return label;
+  const exit = detail.exitTimestamp ? timeLabel(detail.exitTimestamp) : '-';
+  const returned = detail.returnTimestamp ? timeLabel(detail.returnTimestamp) : '-';
+  return `${exit} / ${returned}\n${label}`;
 }
 
 function drawEmployeePage(doc, { employeeId, employeeName, empRows, empTotal, range, schedule, device, includeBreaks = false }) {
@@ -3122,7 +3123,7 @@ function drawEmployeePage(doc, { employeeId, employeeName, empRows, empTotal, ra
     'Fecha', 'Horario', 'Tol. entrada', 'Entrada', 'Salida', 'Tiempo Trab.', 'Retardo',
     'Min. Tarde', 'S. Temp.', 'Min. S. Temp.', 'H. Extra', 'Estado'
   ];
-  if (includeBreaks) tableHeaders.splice(9, 0, 'Desayuno', 'Almuerzo', 'Desc. extra');
+  if (includeBreaks) tableHeaders.splice(9, 0, 'Desayuno\nSalida / regreso', 'Almuerzo\nSalida / regreso');
 
   const tableBody = empRows.map((row) => {
     const values = [
@@ -3139,7 +3140,7 @@ function drawEmployeePage(doc, { employeeId, employeeName, empRows, empTotal, ra
       durationLabel(row.overtimeMinutes),
       row.status,
     ];
-    if (includeBreaks) values.splice(9, 0, breakDetailLabel(row, 'desayuno'), breakDetailLabel(row, 'almuerzo'), durationLabel(row.breakExcessMinutes));
+    if (includeBreaks) values.splice(9, 0, breakDetailLabel(row, 'desayuno', true), breakDetailLabel(row, 'almuerzo', true));
     return values;
   });
 
@@ -3148,7 +3149,13 @@ function drawEmployeePage(doc, { employeeId, employeeName, empRows, empTotal, ra
     head: [tableHeaders],
     body: tableBody,
     styles: { font: 'helvetica', fontSize: 7, cellPadding: 3, textColor: [27, 31, 36] },
-    columnStyles: { 0: { cellWidth: 48 }, 1: { cellWidth: 100 }, 2: { cellWidth: 39 } },
+    columnStyles: includeBreaks ? {
+      0: { cellWidth: 48 }, 1: { cellWidth: 100 }, 2: { cellWidth: 39 },
+      3: { cellWidth: 36 }, 4: { cellWidth: 36 }, 5: { cellWidth: 45 },
+      6: { cellWidth: 36 }, 7: { cellWidth: 34 }, 8: { cellWidth: 27 },
+      9: { cellWidth: 80 }, 10: { cellWidth: 80 }, 11: { cellWidth: 43 },
+      12: { cellWidth: 40 }, 13: { cellWidth: 68 },
+    } : { 0: { cellWidth: 48 }, 1: { cellWidth: 100 }, 2: { cellWidth: 39 } },
     headStyles: { fillColor: [27, 31, 36], textColor: 255 },
     alternateRowStyles: { fillColor: [248, 249, 250] },
     margin: { left: 40, right: 40 },
@@ -3236,7 +3243,7 @@ function createPdf({ rows, totals, range, schedule, device, selectedEmployee, mo
     const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' });
     
     // Page 1: Summary Page
-    drawSummaryPage(doc, { totals, range, device, includeBreaks });
+    drawSummaryPage(doc, { totals, range, device });
     
     // Page 2+: Individual detail pages
     totals.forEach((empTotal) => {

@@ -56,6 +56,11 @@ no produce excesos ni jornadas incompletas y aparece como `No aplica` en la colu
 Almuerzo de la tabla principal del PDF, sin anexos. El desayuno y el horario de
 salida sabatino conservan sus reglas. Las checadas se mantienen sin cambios.
 
+En el PDF detallado, las columnas Desayuno y Almuerzo muestran la salida y el
+regreso del descanso, junto con su duracion. Una marca faltante se muestra como
+`-`; no se inventan horarios. La columna `Desc. extra` se omite tanto del detalle
+como del resumen general, sin cambiar los calculos ni las incidencias.
+
 Tambien puedes copiar `.env.example` a `.env` para definir un dispositivo base si la base local no existe:
 
 ```env
