@@ -185,6 +185,8 @@ export function filterAndSortDailyRows(rows, status = 'all', descending = false)
 
 function matchesDailyStatus(row, status) {
   const details = row.breakDetails || [];
+  const hasMovement = (id, field) => details.some(detail => detail.id === id
+    && detail.applicable !== false && detail.status !== 'No aplica' && Boolean(detail[field]));
   const hasExcess = id => details.some(detail => detail.id === id && detail.excessMinutes > 0);
   const isBreakIncomplete = id => details.some(detail => detail.id === id && detail.status === 'Incompleto');
   switch (status) {
@@ -196,6 +198,10 @@ function matchesDailyStatus(row, status) {
       ? row.isLate && row.isEarlyLeave : row.status === status || row.status === 'Retardo + S. Temprana';
     case 'Incompleto': return row.isIncomplete ?? row.status === status;
     case 'Sin horario': return row.isScheduled === false || row.status === status;
+    case 'breakfast-exit': return hasMovement('desayuno', 'exitTimestamp');
+    case 'breakfast-return': return hasMovement('desayuno', 'returnTimestamp');
+    case 'lunch-exit': return hasMovement('almuerzo', 'exitTimestamp');
+    case 'lunch-return': return hasMovement('almuerzo', 'returnTimestamp');
     case 'break-excess': return row.breakExcessMinutes > 0 || details.some(detail => detail.excessMinutes > 0);
     case 'breakfast-excess': return hasExcess('desayuno');
     case 'lunch-excess': return hasExcess('almuerzo');

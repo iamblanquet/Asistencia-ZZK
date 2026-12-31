@@ -51,6 +51,40 @@ test('incomplete-break filters identify the missing return rather than every inc
   assert.deepEqual(ids('Incompleto'), ['5', '6', '8']);
 });
 
+test('break movement filters show actual exits and returns even on days without excess', async () => {
+  const { ids } = await sample();
+  assert.deepEqual(ids('breakfast-exit'), ['1', '2', '3', '4', '5', '6', '7', '8']);
+  assert.deepEqual(ids('breakfast-return'), ['1', '2', '3', '4', '6', '7']);
+  assert.deepEqual(ids('lunch-exit'), ['1', '2', '3', '4', '6', '7', '8']);
+  assert.deepEqual(ids('lunch-return'), ['1', '2', '3', '4', '7']);
+});
+
+test('Saturday lunch is not a movement even when midday punches exist', async () => {
+  const api = await helpers;
+  const events = ['08:30', '10:00', '10:30', '13:00', '13:30', '15:00'].map((time, index) => ({
+    id: 'saturday-' + index, employeeId: '1', timestamp: '2027-01-09T' + time + ':00',
+  }));
+  const rows = api.buildDailySummary(events, employees, settings);
+  assert.equal(api.filterAndSortDailyRows(rows, 'breakfast-exit').length, 1);
+  assert.equal(api.filterAndSortDailyRows(rows, 'breakfast-return').length, 1);
+  assert.deepEqual(api.filterAndSortDailyRows(rows, 'lunch-exit'), []);
+  assert.deepEqual(api.filterAndSortDailyRows(rows, 'lunch-return'), []);
+});
+
+test('movement filters do not invent marks from legacy or inapplicable break data', async () => {
+  const { filterAndSortDailyRows } = await helpers;
+  const rows = [
+    { employeeId: '2', dateKey: '2026-12-31', status: 'A tiempo' },
+    { employeeId: '52', dateKey: '2027-01-09', breakDetails: [{ id: 'almuerzo',
+      applicable: false, status: 'No aplica', exitTimestamp: '2027-01-09T13:00:00', returnTimestamp: '2027-01-09T13:30:00' }] },
+  ];
+  const before = JSON.stringify(rows);
+  for (const filter of ['breakfast-exit', 'breakfast-return', 'lunch-exit', 'lunch-return']) {
+    assert.deepEqual(filterAndSortDailyRows(rows, filter), []);
+  }
+  assert.equal(JSON.stringify(rows), before);
+});
+
 test('late and early-leave filters retain combined incidents with break excess', async () => {
   const { ids, rows } = await sample();
   assert.equal(rows.find(row => row.employeeId === '7').status, 'Retardo + S. Temprana + Exceso descanso');
@@ -90,6 +124,9 @@ test('filtering preserves source events, IDs, summary rows and totals and retain
   const beforeEvents = JSON.stringify(events);
   const totals = api.buildEmployeeTotals(rows);
   assert.deepEqual(api.filterAndSortDailyRows(rows, 'breakfast-excess', true).map(row => row.employeeId), ['52', '7', '4', '2']);
+  for (const filter of ['breakfast-exit', 'breakfast-return', 'lunch-exit', 'lunch-return']) {
+    api.filterAndSortDailyRows(rows, filter, true);
+  }
   assert.equal(JSON.stringify(rows), beforeRows);
   assert.equal(JSON.stringify(events), beforeEvents);
   assert.deepEqual(api.buildEmployeeTotals(rows), totals);
@@ -126,7 +163,11 @@ test('the existing labeled selector exposes every new break filter without chang
   assert.equal(group.openingElement.attributes.find(attr => attr.name.name === 'label').value.value, 'Descansos');
   const options = group.children.filter(node => node.type === 'JSXElement');
   const values = options.map(node => node.openingElement.attributes.find(attr => attr.name.name === 'value').value.value);
-  assert.deepEqual(values, ['break-excess', 'breakfast-excess', 'lunch-excess', 'break-incomplete', 'breakfast-incomplete', 'lunch-incomplete']);
+  assert.deepEqual(values, ['breakfast-exit', 'breakfast-return', 'lunch-exit', 'lunch-return',
+    'break-excess', 'breakfast-excess', 'lunch-excess', 'break-incomplete', 'breakfast-incomplete', 'lunch-incomplete']);
+  assert.deepEqual(options.slice(0, 4).map(node => node.children[0].value.trim()), [
+    'Salida de desayuno', 'Entrada de desayuno', 'Salida de almuerzo', 'Entrada de almuerzo',
+  ]);
   assert.equal(new Set(values).size, values.length);
   for (const node of options) assert.ok(node.children[0].value.trim().length <= 'Retardo + salida temprana'.length);
   assert.match(app, /label htmlFor="attendance-status">Estado<\/label>/);

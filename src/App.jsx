@@ -1763,6 +1763,10 @@ function App() {
                         <option value="Incompleto">Incompleto</option>
                         <option value="Sin horario">Sin horario</option>
                         <optgroup label="Descansos">
+                          <option value="breakfast-exit">Salida de desayuno</option>
+                          <option value="breakfast-return">Entrada de desayuno</option>
+                          <option value="lunch-exit">Salida de almuerzo</option>
+                          <option value="lunch-return">Entrada de almuerzo</option>
                           <option value="break-excess">Exceso de descanso</option>
                           <option value="breakfast-excess">Exceso de desayuno</option>
                           <option value="lunch-excess">Exceso de almuerzo</option>
