@@ -90,6 +90,12 @@ const initialSchedule = {
   satShiftStart: '08:00',
   satShiftEnd: '13:00',
   graceMinutes: 10,
+  breakRulesEffectiveFrom: '2027-01-01',
+  duplicateWindowMinutes: 2,
+  breakRules: [
+    { id: 'desayuno', name: 'Desayuno', enabled: true, windowStart: '09:30', windowEnd: '11:00', allowedMinutes: 30 },
+    { id: 'almuerzo', name: 'Almuerzo', enabled: true, windowStart: '13:00', windowEnd: '15:30', allowedMinutes: 30 },
+  ],
 };
 
 function getInitials(name) {
@@ -190,6 +196,9 @@ function App() {
   const [editSatShiftStart, setEditSatShiftStart] = useState('08:00');
   const [editSatShiftEnd, setEditSatShiftEnd] = useState('13:00');
   const [editGraceMinutes, setEditGraceMinutes] = useState(10);
+  const [editBreakRulesEffectiveFrom, setEditBreakRulesEffectiveFrom] = useState('2027-01-01');
+  const [editDuplicateWindowMinutes, setEditDuplicateWindowMinutes] = useState(2);
+  const [editBreakRules, setEditBreakRules] = useState(initialSchedule.breakRules);
   const [testingConnection, setTestingConnection] = useState(false);
   const [testResult, setTestResult] = useState(null);
   const [savingConfig, setSavingConfig] = useState(false);
@@ -373,12 +382,6 @@ function App() {
     });
   }, [employeeQuery, events, selectedEmployee]);
 
-  const enrichedEvents = useMemo(() => {
-    const visible = new Set(visibleEvents.map(event => event.id));
-    return sortEventsNewestFirst(enrichAttendanceEvents([...events, ...boundaryEvents], employees, schedule)
-      .filter(event => visible.has(event.id)));
-  }, [events, boundaryEvents, employees, visibleEvents, schedule]);
-
   const summaryRows = useMemo(
     () => {
       const query = employeeQuery.toLowerCase().trim();
@@ -390,6 +393,22 @@ function App() {
     },
     [employees, schedule, events, boundaryEvents, selectedEmployee, employeeQuery, range],
   );
+
+  const enrichedEvents = useMemo(() => {
+    const classifications = new Map();
+    for (const row of summaryRows) {
+      for (const item of row.classifiedEvents || []) {
+        classifications.set(`${row.employeeId}::${item.eventId}`, item.eventType);
+        classifications.set(`${row.employeeId}::${item.timestamp}`, item.eventType);
+      }
+    }
+    return visibleEvents.map((event) => ({
+      ...event,
+      eventType: classifications.get(`${event.employeeId}::${event.id}`)
+        || classifications.get(`${event.employeeId}::${event.timestamp}`)
+        || 'Marcación',
+    }));
+  }, [summaryRows, visibleEvents]);
 
   const totals = useMemo(() => buildEmployeeTotals(summaryRows), [summaryRows]);
   const attendanceTableRows = useMemo(
@@ -596,6 +615,9 @@ function App() {
           graceMinutes: payload.device.graceMinutes !== undefined ? payload.device.graceMinutes : 10,
           reportScheduleGroups: payload.reportScheduleGroups || [],
           generalReportSchedule: payload.generalReportSchedule,
+          breakRulesEffectiveFrom: payload.device.breakRulesEffectiveFrom || '2027-01-01',
+          duplicateWindowMinutes: payload.device.duplicateWindowMinutes !== undefined ? payload.device.duplicateWindowMinutes : 2,
+          breakRules: payload.device.breakRules || initialSchedule.breakRules,
         });
       }
       setDeviceInfo(payload.deviceInfo || null);
@@ -643,6 +665,9 @@ function App() {
     setEditSatShiftStart(dev.satShiftStart || '08:00');
     setEditSatShiftEnd(dev.satShiftEnd || '13:00');
     setEditGraceMinutes(dev.graceMinutes !== undefined ? dev.graceMinutes : 10);
+    setEditBreakRulesEffectiveFrom(dev.breakRulesEffectiveFrom || '2027-01-01');
+    setEditDuplicateWindowMinutes(dev.duplicateWindowMinutes !== undefined ? dev.duplicateWindowMinutes : 2);
+    setEditBreakRules(dev.breakRules || initialSchedule.breakRules);
     setTestResult(null);
     setTestingConnection(false);
     setIsConfigOpen(true);
@@ -660,6 +685,9 @@ function App() {
     setEditSatShiftStart(dev.satShiftStart || '08:00');
     setEditSatShiftEnd(dev.satShiftEnd || '13:00');
     setEditGraceMinutes(dev.graceMinutes !== undefined ? dev.graceMinutes : 10);
+    setEditBreakRulesEffectiveFrom(dev.breakRulesEffectiveFrom || '2027-01-01');
+    setEditDuplicateWindowMinutes(dev.duplicateWindowMinutes !== undefined ? dev.duplicateWindowMinutes : 2);
+    setEditBreakRules(dev.breakRules || initialSchedule.breakRules);
     setTestResult(null);
     setTestingConnection(false);
   }
@@ -676,6 +704,9 @@ function App() {
     setEditSatShiftStart('08:00');
     setEditSatShiftEnd('13:00');
     setEditGraceMinutes(10);
+    setEditBreakRulesEffectiveFrom('2027-01-01');
+    setEditDuplicateWindowMinutes(2);
+    setEditBreakRules(initialSchedule.breakRules);
     setTestResult(null);
     setTestingConnection(false);
   }
@@ -714,6 +745,9 @@ function App() {
         port: Number(editPort),
         model: editModel,
         protocol: editProtocol,
+        breakRulesEffectiveFrom: editBreakRulesEffectiveFrom,
+        duplicateWindowMinutes: Number(editDuplicateWindowMinutes),
+        breakRules: editBreakRules.map(rule => ({ ...rule, allowedMinutes: Number(rule.allowedMinutes || 0) })),
         ...(selectedEditDeviceId === 'new' ? {
           shiftStart: editShiftStart,
           shiftEnd: editShiftEnd,
@@ -982,6 +1016,14 @@ function App() {
       ...current,
       [key]: key.includes('Minutes') ? Math.max(0, Number(value || 0)) : value,
     }));
+  }
+
+  function updateEditBreakRule(id, key, value) {
+    setEditBreakRules(current => current.map(rule => (
+      rule.id === id
+        ? { ...rule, [key]: key === 'allowedMinutes' ? Math.max(0, Number(value || 0)) : value }
+        : rule
+    )));
   }
 
   const hasSavedData = employees.length > 0 || events.length > 0;
@@ -1752,6 +1794,7 @@ function App() {
                         <th>Retardo</th>
                         <th>S. Temp.</th>
                         <th>Extra</th>
+                        <th>Desc. extra</th>
                         <th>Estado</th>
                       </tr>
                     </thead>
@@ -1767,8 +1810,9 @@ function App() {
                           <td>{row.isLate ? `${row.lateMinutes} min` : '-'}</td>
                           <td>{row.isEarlyLeave ? `${row.earlyLeaveMinutes} min` : '-'}</td>
                           <td>{durationLabel(row.overtimeMinutes)}</td>
+                          <td>{row.breakRulesApplied ? durationLabel(row.breakExcessMinutes) : '-'}</td>
                           <td>
-                            <span className={`status-pill ${row.isScheduled === false ? 'early' : row.isEarlyLeave && row.isLate ? 'early' : row.isLate ? 'late' : row.isEarlyLeave ? 'early' : row.isIncomplete ? 'open' : 'ok'}`}>
+                            <span className={`status-pill ${row.isScheduled === false ? 'early' : row.isIncomplete ? 'open' : row.isEarlyLeave && row.isLate ? 'early' : row.isLate ? 'late' : row.isEarlyLeave ? 'early' : row.breakExcessMinutes > 0 ? 'late' : 'ok'}`}>
                               {row.status}
                             </span>
                           </td>
@@ -1776,7 +1820,7 @@ function App() {
                       ))}
                       {!attendanceTableRows.length && (
                         <tr>
-                          <td colSpan="10" className="empty-cell">Sin registros para los filtros actuales</td>
+                          <td colSpan="11" className="empty-cell">Sin registros para los filtros actuales</td>
                         </tr>
                       )}
                     </tbody>
@@ -1837,6 +1881,7 @@ function App() {
                           <th style={{ width: '80px', textAlign: 'center' }}>Retardos</th>
                           <th style={{ width: '140px', textAlign: 'center' }}>S. Temp. (Minutos)</th>
                           <th style={{ width: '80px' }}>Extra</th>
+                          <th style={{ width: '100px' }}>Desc. extra</th>
                           <th style={{ width: '100px', textAlign: 'center' }}>Incompletos</th>
                         </tr>
                       </thead>
@@ -1939,6 +1984,11 @@ function App() {
                                 {row.lateCount}
                               </span>
                             </td>
+                            <td>
+                              {row.breakExcessMinutes > 0 ? (
+                                <span style={{ fontWeight: '700', color: 'var(--warning, #f59e0b)' }}>+{durationLabel(row.breakExcessMinutes)}</span>
+                              ) : <span style={{ color: 'var(--text-soft)' }}>-</span>}
+                            </td>
                             <td style={{ textAlign: 'center' }}>
                               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
                                 <span className={`status-pill ${row.earlyLeaveCount > 0 ? 'early' : 'ok'}`} style={{ minWidth: '32px', textAlign: 'center', fontWeight: 'bold' }}>
@@ -1969,7 +2019,7 @@ function App() {
                         ))}
                         {!totals.length && (
                           <tr>
-                            <td colSpan="8" className="empty-cell">Sin datos de colaboradores</td>
+                            <td colSpan="9" className="empty-cell">Sin datos de colaboradores</td>
                           </tr>
                         )}
                       </tbody>
@@ -2579,6 +2629,39 @@ function App() {
                       }}><Clock size={16} /> Gestionar horarios</button>
                     </div>}
 
+                    <div className="form-card-section">
+                      <div className="card-section-title">Descansos configurables</div>
+                      <div className="fields-row-grid">
+                        <div className="field">
+                          <label htmlFor="break-effective-date">Aplicar desde</label>
+                          <input id="break-effective-date" type="date" value={editBreakRulesEffectiveFrom} onChange={(e) => setEditBreakRulesEffectiveFrom(e.target.value)} />
+                        </div>
+                        <div className="field">
+                          <label htmlFor="duplicate-window">Ventana de duplicado</label>
+                          <div className="numeric-field-wrap">
+                            <input id="duplicate-window" type="number" min="0" max="10" value={editDuplicateWindowMinutes} onChange={(e) => setEditDuplicateWindowMinutes(Math.max(0, Number(e.target.value || 0)))} />
+                            <span className="field-unit">minutos</span>
+                          </div>
+                        </div>
+                      </div>
+                      {editBreakRules.map((rule) => (
+                        <div key={rule.id} className="schedule-day-row" style={{ marginTop: '12px' }}>
+                          <div className="day-label" style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                            <input type="checkbox" checked={rule.enabled !== false} onChange={(e) => updateEditBreakRule(rule.id, 'enabled', e.target.checked)} />
+                            {rule.name}
+                          </div>
+                          <div className="time-inputs-group">
+                            <div className="time-field"><span className="field-sublabel">Desde</span><input type="time" value={rule.windowStart} onChange={(e) => updateEditBreakRule(rule.id, 'windowStart', e.target.value)} /></div>
+                            <span className="connector">a</span>
+                            <div className="time-field"><span className="field-sublabel">Hasta</span><input type="time" value={rule.windowEnd} onChange={(e) => updateEditBreakRule(rule.id, 'windowEnd', e.target.value)} /></div>
+                            <div className="time-field"><span className="field-sublabel">Permitido</span><input type="number" min="0" max="240" value={rule.allowedMinutes} onChange={(e) => updateEditBreakRule(rule.id, 'allowedMinutes', e.target.value)} /></div>
+                            <span className="field-unit">min</span>
+                          </div>
+                        </div>
+                      ))}
+                      <p className="modal-subtitle" style={{ marginTop: '10px' }}>Las marcaciones anteriores a la fecha indicada conservan el cálculo y el formato de reporte actuales.</p>
+                    </div>
+
                     {/* General Settings Section (SOLO ADMIN) */}
                     {currentUser?.role === 'admin' && (
                       <div className="form-card-section">
@@ -2805,7 +2888,7 @@ function drawAsistoPdfBrand(doc, x, y) {
   doc.line(x + 114, y + 2, x + 114, y + 30);
 }
 
-function drawSummaryPage(doc, { totals, range, device }) {
+function drawSummaryPage(doc, { totals, range, device, includeBreaks = false }) {
   const generatedAt = new Date();
 
   // Top accent bar Grafito + Naranja ITZ
@@ -2884,19 +2967,24 @@ function drawSummaryPage(doc, { totals, range, device }) {
     'No.', 'Colaborador', 'Días', 'Tiempo Trab.', 'Decimales',
     'Retardos', 'Min. Tarde', 'S. Temp.', 'H. Extra', 'Días Incom.'
   ];
+  if (includeBreaks) tableHeaders.splice(9, 0, 'Desc. extra');
 
-  const tableBody = totals.map((row) => [
-    row.employeeId,
-    row.employeeName,
-    row.days,
-    durationLabel(row.workedMinutes),
-    decimalHours(row.workedMinutes),
-    row.lateCount,
-    `${row.lateMinutes} min`,
-    row.earlyLeaveCount,
-    durationLabel(row.overtimeMinutes),
-    row.incompleteDays,
-  ]);
+  const tableBody = totals.map((row) => {
+    const values = [
+      row.employeeId,
+      row.employeeName,
+      row.days,
+      durationLabel(row.workedMinutes),
+      decimalHours(row.workedMinutes),
+      row.lateCount,
+      `${row.lateMinutes} min`,
+      row.earlyLeaveCount,
+      durationLabel(row.overtimeMinutes),
+      row.incompleteDays,
+    ];
+    if (includeBreaks) values.splice(9, 0, durationLabel(row.breakExcessMinutes));
+    return values;
+  });
 
   autoTable(doc, {
     startY: 130,
@@ -2945,7 +3033,15 @@ function drawSummaryPage(doc, { totals, range, device }) {
   doc.text('ASISTO | Reporte consolidado del periodo para procesamiento administrativo.', 396, signatureY + 65, { align: 'center' });
 }
 
-function drawEmployeePage(doc, { employeeId, employeeName, empRows, empTotal, range, schedule, device }) {
+function breakDetailLabel(row, breakId) {
+  if (!row.breakRulesApplied) return '-';
+  const detail = (row.breakDetails || []).find(item => item.id === breakId);
+  if (!detail) return '-';
+  if (detail.status === 'Incompleto') return 'Incompleto';
+  return `${detail.durationMinutes} min (+${detail.excessMinutes})`;
+}
+
+function drawEmployeePage(doc, { employeeId, employeeName, empRows, empTotal, range, schedule, device, includeBreaks = false }) {
   const generatedAt = new Date();
 
   // Top accent bar Grafito + Naranja ITZ
@@ -3017,21 +3113,26 @@ function drawEmployeePage(doc, { employeeId, employeeName, empRows, empTotal, ra
     'Fecha', 'Horario', 'Tol. entrada', 'Entrada', 'Salida', 'Tiempo Trab.', 'Retardo',
     'Min. Tarde', 'S. Temp.', 'Min. S. Temp.', 'H. Extra', 'Estado'
   ];
+  if (includeBreaks) tableHeaders.splice(9, 0, 'Desayuno', 'Almuerzo', 'Desc. extra');
 
-  const tableBody = empRows.map((row) => [
-    dateLabel(row.dateKey),
-    `${row.scheduleName || 'Horario general'}\n${row.isScheduled === false ? 'Sin horario' : `${row.shiftStart} - ${row.shiftEnd}`}`,
-    row.isScheduled === false ? '-' : `${row.graceMinutes} min`,
-    row.firstPunch ? timeLabel(row.firstPunch) : '-',
-    row.lastPunch && !row.isIncomplete ? timeLabel(row.lastPunch) : '-',
-    durationLabel(row.workedMinutes),
-    row.isLate ? 'Sí' : 'No',
-    row.isLate ? `${row.lateMinutes} min` : '0 min',
-    row.isEarlyLeave ? 'Sí' : 'No',
-    row.isEarlyLeave ? `${row.earlyLeaveMinutes} min` : '0 min',
-    durationLabel(row.overtimeMinutes),
-    row.status,
-  ]);
+  const tableBody = empRows.map((row) => {
+    const values = [
+      dateLabel(row.dateKey),
+      `${row.scheduleName || 'Horario general'}\n${row.isScheduled === false ? 'Sin horario' : `${row.shiftStart} - ${row.shiftEnd}`}`,
+      row.isScheduled === false ? '-' : `${row.graceMinutes} min`,
+      row.firstPunch ? timeLabel(row.firstPunch) : '-',
+      row.lastPunch && row.hasFinalPunch ? timeLabel(row.lastPunch) : '-',
+      durationLabel(row.workedMinutes),
+      row.isLate ? 'Sí' : 'No',
+      row.isLate ? `${row.lateMinutes} min` : '0 min',
+      row.isEarlyLeave ? 'Sí' : 'No',
+      row.isEarlyLeave ? `${row.earlyLeaveMinutes} min` : '0 min',
+      durationLabel(row.overtimeMinutes),
+      row.status,
+    ];
+    if (includeBreaks) values.splice(9, 0, breakDetailLabel(row, 'desayuno'), breakDetailLabel(row, 'almuerzo'), durationLabel(row.breakExcessMinutes));
+    return values;
+  });
 
   autoTable(doc, {
     startY: 132,
@@ -3043,7 +3144,7 @@ function drawEmployeePage(doc, { employeeId, employeeName, empRows, empTotal, ra
     alternateRowStyles: { fillColor: [248, 249, 250] },
     margin: { left: 40, right: 40 },
     didParseCell: function(data) {
-      if (data.section === 'body' && data.column.index === 11) {
+      if (data.section === 'body' && data.column.index === tableHeaders.length - 1) {
         const status = data.cell.raw;
         if (status === 'Retardo') {
           data.cell.styles.textColor = [255, 122, 0];
@@ -3086,6 +3187,7 @@ function drawEmployeePage(doc, { employeeId, employeeName, empRows, empTotal, ra
 }
 
 function createPdf({ rows, totals, range, schedule, device, selectedEmployee, mode }) {
+  const includeBreaks = rows.some(row => row.breakRulesApplied);
   if (selectedEmployee !== 'all') {
     const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' });
     const empTotal = totals[0];
@@ -3098,6 +3200,7 @@ function createPdf({ rows, totals, range, schedule, device, selectedEmployee, mo
         range,
         schedule,
         device,
+        includeBreaks,
       });
       doc.save(`reporte-asistencia-${empTotal.employeeId}-${empTotal.employeeName.replace(/\s+/g, '_')}.pdf`);
     }
@@ -3114,6 +3217,7 @@ function createPdf({ rows, totals, range, schedule, device, selectedEmployee, mo
           range,
           schedule,
           device,
+          includeBreaks,
         });
         doc.save(`reporte-asistencia-${empTotal.employeeId}-${empTotal.employeeName.replace(/\s+/g, '_')}.pdf`);
       }, idx * 600);
@@ -3123,7 +3227,7 @@ function createPdf({ rows, totals, range, schedule, device, selectedEmployee, mo
     const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' });
     
     // Page 1: Summary Page
-    drawSummaryPage(doc, { totals, range, device });
+    drawSummaryPage(doc, { totals, range, device, includeBreaks });
     
     // Page 2+: Individual detail pages
     totals.forEach((empTotal) => {
@@ -3137,6 +3241,7 @@ function createPdf({ rows, totals, range, schedule, device, selectedEmployee, mo
         range,
         schedule,
         device,
+        includeBreaks,
       });
     });
     

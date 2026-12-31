@@ -2,8 +2,34 @@ const crypto = require('node:crypto');
 const { db, employee } = require('./sqlite');
 const { getScheduleAssignments, initializeGeneralSchedules, currentGeneralSettings } = require('./reportSchedules');
 initializeGeneralSchedules();
-const defaults = { model: 'WL20/EWL20', protocol: 'zk', port: 4370, timeout: 15000, inport: 4000, shiftStart: '08:00', shiftEnd: '17:00', satShiftStart: '08:00', satShiftEnd: '13:00', graceMinutes: 10 };
-function normalizeDevice(value) { return { ...defaults, ...value, ...currentGeneralSettings(String(value.id)), id: String(value.id) }; }
+const defaultBreakRules = [
+  { id: 'desayuno', name: 'Desayuno', enabled: true, windowStart: '09:30', windowEnd: '11:00', allowedMinutes: 30 },
+  { id: 'almuerzo', name: 'Almuerzo', enabled: true, windowStart: '13:00', windowEnd: '15:30', allowedMinutes: 30 },
+];
+const defaults = {
+  model: 'WL20/EWL20', protocol: 'zk', port: 4370, timeout: 15000, inport: 4000,
+  shiftStart: '08:00', shiftEnd: '17:00', satShiftStart: '08:00', satShiftEnd: '13:00', graceMinutes: 10,
+  breakRulesEffectiveFrom: '2027-01-01', duplicateWindowMinutes: 2, breakRules: defaultBreakRules,
+};
+function normalizeBreakRules(rules) {
+  const input = Array.isArray(rules) ? rules : defaultBreakRules;
+  return input.map((rule, index) => ({
+    id: String(rule?.id || `break-${index + 1}`),
+    name: String(rule?.name || `Descanso ${index + 1}`),
+    enabled: rule?.enabled !== false,
+    windowStart: String(rule?.windowStart || '09:30'),
+    windowEnd: String(rule?.windowEnd || '11:00'),
+    allowedMinutes: Math.max(0, Number(rule?.allowedMinutes ?? 30)),
+  }));
+}
+function normalizeDevice(value) {
+  const device = { ...defaults, ...value, ...currentGeneralSettings(String(value.id)), id: String(value.id) };
+  return {
+    ...device,
+    duplicateWindowMinutes: Math.max(0, Number(device.duplicateWindowMinutes ?? defaults.duplicateWindowMinutes)),
+    breakRules: normalizeBreakRules(device.breakRules),
+  };
+}
 function getDevices() {
   return db.prepare('SELECT config FROM devices WHERE deleted_at IS NULL ORDER BY rowid').all().map(row => normalizeDevice(JSON.parse(row.config)));
 }

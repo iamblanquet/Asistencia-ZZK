@@ -333,7 +333,10 @@ app.put('/api/devices/:id', (req, res) => {
       sundayEnabled: req.body.sundayEnabled,
       sunShiftStart: req.body.sunShiftStart,
       sunShiftEnd: req.body.sunShiftEnd,
-      graceMinutes: req.body.graceMinutes
+      graceMinutes: req.body.graceMinutes,
+      breakRulesEffectiveFrom: req.body.breakRulesEffectiveFrom,
+      duplicateWindowMinutes: req.body.duplicateWindowMinutes,
+      breakRules: req.body.breakRules,
     };
   }
 

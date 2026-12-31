@@ -1,5 +1,11 @@
 const MINUTE = 60 * 1000;
 const PUNCH_ATTEMPT_WINDOW = 5 * MINUTE;
+const DEFAULT_BREAK_RULES_EFFECTIVE_FROM = '2027-01-01';
+const DEFAULT_DUPLICATE_WINDOW_MINUTES = 2;
+const DEFAULT_BREAK_RULES = [
+  { id: 'desayuno', name: 'Desayuno', enabled: true, windowStart: '09:30', windowEnd: '11:00', allowedMinutes: 30 },
+  { id: 'almuerzo', name: 'Almuerzo', enabled: true, windowStart: '13:00', windowEnd: '15:30', allowedMinutes: 30 },
+];
 
 export function todayInputValue() {
   return toInputDate(new Date());
@@ -109,10 +115,12 @@ export function buildDailySummary(events, employees, settings) {
         employeeId,
         employeeName: employee?.name || event.employeeName || `Colaborador ${employeeId}`,
         punches: [],
+         eventRecords: [],
       });
     }
 
     grouped.get(key).punches.push(timestamp);
+    grouped.get(key).eventRecords.push({ event, timestamp });
   }
 
   return Array.from(grouped.values())
@@ -142,6 +150,9 @@ export function buildEmployeeTotals(rows) {
         earlyLeaveCount: 0,
         earlyLeaveMinutes: 0,
         incompleteDays: 0,
+        breakMinutes: 0,
+        breakExcessMinutes: 0,
+        incompleteBreaks: 0,
       });
     }
 
@@ -154,6 +165,9 @@ export function buildEmployeeTotals(rows) {
     total.earlyLeaveCount += row.isEarlyLeave ? 1 : 0;
     total.earlyLeaveMinutes += row.earlyLeaveMinutes;
     total.incompleteDays += row.isIncomplete ? 1 : 0;
+    total.breakMinutes += row.breakMinutes || 0;
+    total.breakExcessMinutes += row.breakExcessMinutes || 0;
+    total.incompleteBreaks += row.incompleteBreaks || 0;
   }
 
   return Array.from(totals.values()).sort((a, b) =>
@@ -182,18 +196,26 @@ export function enrichAttendanceEvents(events, employees, settings) {
     if (!Number.isFinite(timestamp.getTime())) return { ...event, eventType: 'Marcacion' };
     const dateKey = workDateForEvent(timestamp, settings, lookup.get(employeeId));
     const row = rows.get(`${employeeId}::${dateKey}`);
-    const eventType = +timestamp === +row?.firstPunch ? 'Entrada'
-      : row?.lastPunch && +timestamp === +row.lastPunch ? (row.isEarlyLeave ? 'Salida Temprana' : 'Salida') : 'Marcación';
+    const eventKey = event.id || timestamp.toISOString();
+    const classified = row?.classifiedEvents?.find(value => String(value.eventId) === String(eventKey));
+    const eventType = classified?.eventType || (+timestamp === +row?.firstPunch ? 'Entrada'
+      : row?.lastPunch && +timestamp === +row.lastPunch ? (row.isEarlyLeave ? 'Salida Temprana' : 'Salida') : 'Marcación');
     return { ...event, eventType };
   });
 }
 
 function calculateDay(day, settings) {
   const punches = [...day.punches].sort((a, b) => a - b);
+  return isBreakRulesActive(day.dateKey, settings)
+    ? calculateDayWithBreaks(day, settings)
+    : calculateLegacyDay(day, settings, punches);
+}
+
+function calculateLegacyDay(day, settings, punches) {
   const attempts = [];
   for (const punch of punches) {
     const previous = attempts[attempts.length - 1];
-    // Anchor to the first mark so repeated attempts cannot extend a group indefinitely.
+    // Preserve the historical five-minute attempt grouping before the new rule date.
     if (previous && punch - previous.first <= PUNCH_ATTEMPT_WINDOW) {
       previous.last = punch;
     } else {
@@ -203,16 +225,11 @@ function calculateDay(day, settings) {
   const hasPair = attempts.length > 1;
   const firstPunch = attempts[0]?.first || null;
   const lastPunch = hasPair ? attempts[attempts.length - 1].last : null;
-  
   const { shiftStart, shiftEnd, isScheduled } = shiftForDate(day.dateKey, settings);
-
   const scheduledStart = isScheduled ? parseDateTime(day.dateKey, shiftStart) : null;
   const scheduledEnd = isScheduled ? normalizeShiftEnd(day.dateKey, shiftStart, shiftEnd) : null;
   const graceMinutes = isScheduled ? Number(settings.graceMinutes || 0) : 0;
-
-  const workedMinutes = hasPair
-    ? Math.max(0, minutesBetween(firstPunch, lastPunch))
-    : 0;
+  const workedMinutes = hasPair ? Math.max(0, minutesBetween(firstPunch, lastPunch)) : 0;
   const scheduledMinutes = isScheduled ? Math.max(0, minutesBetween(scheduledStart, scheduledEnd)) : 0;
   const lateMinutes = isScheduled && firstPunch ? Math.max(0, minutesBetween(scheduledStart, firstPunch)) : 0;
   const isLate = isScheduled && hasPair && lateMinutes > graceMinutes;
@@ -224,23 +241,15 @@ function calculateDay(day, settings) {
   const isEarlyLeave = earlyLeaveMinutes > 0;
   const isIncomplete = isScheduled && !hasPair;
 
-  const status = !isScheduled ? 'Sin horario' : isIncomplete
-    ? 'Incompleto'
-    : (isLate && isEarlyLeave)
-      ? 'Retardo + S.Temp.'
-      : isLate
-        ? 'Retardo'
-        : isEarlyLeave
-          ? 'S. Temprana'
-          : 'A tiempo';
-
   return {
     ...day,
     punches,
     firstPunch,
     lastPunch,
+    hasFinalPunch: hasPair,
     punchCount: punches.length,
     effectivePunchCount: attempts.length,
+    rawPunchCount: punches.length,
     duplicatePunchCount: punches.length - attempts.length,
     workedMinutes,
     scheduledMinutes,
@@ -260,8 +269,223 @@ function calculateDay(day, settings) {
     earlyLeaveMinutes,
     isEarlyLeave,
     isIncomplete,
-    status,
+    status: !isScheduled ? 'Sin horario' : isIncomplete
+      ? 'Incompleto'
+      : (isLate && isEarlyLeave)
+        ? 'Retardo + S.Temp.'
+        : isLate
+          ? 'Retardo'
+          : isEarlyLeave
+            ? 'S. Temprana'
+            : 'A tiempo',
+    breakRulesApplied: false,
+    breakMinutes: 0,
+    breakExcessMinutes: 0,
+    incompleteBreaks: 0,
+    breakDetails: [],
+    classifiedEvents: classifyLegacyEvents(day.eventRecords || [], firstPunch, lastPunch, isEarlyLeave),
   };
+}
+
+function calculateDayWithBreaks(day, settings) {
+  const { shiftStart, shiftEnd, isScheduled } = shiftForDate(day.dateKey, settings);
+  const scheduledStart = isScheduled ? parseDateTime(day.dateKey, shiftStart) : null;
+  const scheduledEnd = isScheduled ? normalizeShiftEnd(day.dateKey, shiftStart, shiftEnd) : null;
+  const graceMinutes = isScheduled ? Number(settings.graceMinutes || 0) : 0;
+  const rawRecords = (day.eventRecords?.length
+    ? day.eventRecords
+    : day.punches.map(timestamp => ({ event: { timestamp: timestamp.toISOString() }, timestamp })))
+    .slice()
+    .sort((a, b) => a.timestamp - b.timestamp);
+  const records = collapseDuplicateRecords(rawRecords, settings);
+  const effectiveRecords = records.filter(record => !record.isDuplicate);
+  const punches = effectiveRecords.map(record => record.timestamp);
+  const firstPunch = punches[0] || null;
+  const lastPunch = punches[punches.length - 1] || null;
+  const hasPair = punches.length > 1;
+  const lateMinutes = isScheduled && firstPunch ? Math.max(0, minutesBetween(scheduledStart, firstPunch)) : 0;
+  const isLate = isScheduled && hasPair && lateMinutes > graceMinutes;
+  const overtimeMinutes = isScheduled && hasPair
+    ? Math.max(0, Math.floor((lastPunch - scheduledEnd + 10 * MINUTE) / (60 * MINUTE))) * 60
+    : 0;
+  const earlyLeaveMinutes = isScheduled && hasPair ? Math.max(0, minutesBetween(lastPunch, scheduledEnd)) : 0;
+  const isEarlyLeave = earlyLeaveMinutes > 0;
+  const breakAnalysis = isScheduled
+    ? analyzeBreaks(effectiveRecords, day.dateKey, scheduledEnd, settings)
+    : emptyBreakAnalysis();
+  const isIncomplete = isScheduled && (
+    punches.length <= 1
+    || breakAnalysis.incompleteBreaks > 0
+    || breakAnalysis.lastEventWasBreakReturn
+  );
+
+  return {
+    ...day,
+    punches,
+    firstPunch,
+    lastPunch,
+    hasFinalPunch: hasPair && !breakAnalysis.lastEventWasBreakReturn,
+    punchCount: punches.length,
+    effectivePunchCount: punches.length,
+    rawPunchCount: rawRecords.length,
+    duplicatePunchCount: records.filter(record => record.isDuplicate).length,
+    workedMinutes: hasPair ? Math.max(0, minutesBetween(firstPunch, lastPunch)) : 0,
+    scheduledMinutes: isScheduled ? Math.max(0, minutesBetween(scheduledStart, scheduledEnd)) : 0,
+    isScheduled,
+    lateMinutes,
+    graceMinutes,
+    shiftStart,
+    shiftEnd,
+    scheduleName: settings.scheduleName,
+    scheduleGroupId: settings.scheduleGroupId,
+    reportSchedule: { shiftStart: settings.shiftStart, shiftEnd: settings.shiftEnd,
+      satShiftStart: settings.satShiftStart, satShiftEnd: settings.satShiftEnd,
+      sundayEnabled: settings.sundayEnabled, sunShiftStart: settings.sunShiftStart, sunShiftEnd: settings.sunShiftEnd,
+      graceMinutes: Number(settings.graceMinutes || 0) },
+    isLate,
+    overtimeMinutes,
+    earlyLeaveMinutes,
+    isEarlyLeave,
+    isIncomplete,
+    status: buildStatus({ isScheduled, isIncomplete, isLate, isEarlyLeave, hasBreakExcess: breakAnalysis.breakExcessMinutes > 0 }),
+    breakRulesApplied: true,
+    breakMinutes: breakAnalysis.breakMinutes,
+    breakExcessMinutes: breakAnalysis.breakExcessMinutes,
+    incompleteBreaks: breakAnalysis.incompleteBreaks,
+    breakDetails: breakAnalysis.breakDetails,
+    classifiedEvents: classifyNewEvents(records, effectiveRecords, breakAnalysis, scheduledEnd),
+  };
+}
+
+function buildStatus({ isScheduled, isIncomplete, isLate, isEarlyLeave, hasBreakExcess = false }) {
+  if (!isScheduled) return 'Sin horario';
+  if (isIncomplete) return 'Incompleto';
+  const incidents = [];
+  if (isLate) incidents.push('Retardo');
+  if (isEarlyLeave) incidents.push('S. Temprana');
+  if (hasBreakExcess) incidents.push('Exceso descanso');
+  return incidents.length ? incidents.join(' + ') : 'A tiempo';
+}
+
+function emptyBreakAnalysis() {
+  return { breakMinutes: 0, breakExcessMinutes: 0, incompleteBreaks: 0, breakDetails: [], classification: new Map(), lastEventWasBreakReturn: false };
+}
+
+function collapseDuplicateRecords(records, settings) {
+  const duplicateWindowMinutes = Math.max(0, Number(settings.duplicateWindowMinutes ?? DEFAULT_DUPLICATE_WINDOW_MINUTES));
+  let lastEffective = null;
+  return records.map(record => {
+    const isDuplicate = Boolean(
+      lastEffective
+      && duplicateWindowMinutes > 0
+      && record.timestamp - lastEffective.timestamp <= duplicateWindowMinutes * MINUTE
+      && record.timestamp >= lastEffective.timestamp,
+    );
+    if (!isDuplicate) lastEffective = record;
+    return { ...record, isDuplicate, duplicateReason: isDuplicate ? 'Ventana de duplicado' : null };
+  });
+}
+
+function analyzeBreaks(records, dateKey, scheduledEnd, settings) {
+  const windows = getBreakWindows(dateKey, settings);
+  const used = new Set();
+  const classification = new Map();
+  const breakDetails = [];
+  let breakMinutes = 0;
+  let breakExcessMinutes = 0;
+  let incompleteBreaks = 0;
+  let lastEventWasBreakReturn = false;
+
+  for (const window of windows) {
+    const exitIndex = records.findIndex((record, index) => (
+      !used.has(index) && record.timestamp >= window.start && record.timestamp <= window.end
+    ));
+    if (exitIndex === -1) continue;
+    const exit = records[exitIndex];
+    used.add(exitIndex);
+    classification.set(recordKey(exit), `Salida a ${window.name.toLowerCase()}`);
+    const returnIndex = records.findIndex((record, index) => (
+      index > exitIndex
+      && !used.has(index)
+      && record.timestamp > exit.timestamp
+      && record.timestamp < scheduledEnd
+      && !isStartOfAnotherBreakWindow(record.timestamp, window, windows)
+    ));
+    if (returnIndex === -1) {
+      incompleteBreaks += 1;
+      breakDetails.push({ id: window.id, name: window.name, durationMinutes: 0, allowedMinutes: window.allowedMinutes, excessMinutes: 0, status: 'Incompleto' });
+      continue;
+    }
+    const returned = records[returnIndex];
+    used.add(returnIndex);
+    classification.set(recordKey(returned), `Regreso de ${window.name.toLowerCase()}`);
+    const durationMinutes = Math.max(0, minutesBetween(exit.timestamp, returned.timestamp));
+    const excessMinutes = Math.max(0, durationMinutes - window.allowedMinutes);
+    breakMinutes += durationMinutes;
+    breakExcessMinutes += excessMinutes;
+    lastEventWasBreakReturn = returnIndex === records.length - 1;
+    breakDetails.push({ id: window.id, name: window.name, durationMinutes, allowedMinutes: window.allowedMinutes, excessMinutes, status: excessMinutes > 0 ? 'Exceso' : 'Correcto' });
+  }
+  return { breakMinutes, breakExcessMinutes, incompleteBreaks, breakDetails, classification, lastEventWasBreakReturn };
+}
+
+function classifyLegacyEvents(eventRecords, firstPunch, lastPunch, isEarlyLeave) {
+  const records = eventRecords.slice().sort((a, b) => a.timestamp - b.timestamp);
+  return records.map(record => {
+    const eventType = +record.timestamp === +firstPunch ? 'Entrada'
+      : +record.timestamp === +lastPunch ? (isEarlyLeave ? 'Salida Temprana' : 'Salida') : 'Marcación';
+    return classifiedEvent(record, eventType);
+  });
+}
+
+function classifyNewEvents(records, effectiveRecords, breakAnalysis, scheduledEnd) {
+  const firstEffectiveKey = effectiveRecords[0] ? recordKey(effectiveRecords[0]) : null;
+  const lastEffectiveKey = effectiveRecords[effectiveRecords.length - 1] ? recordKey(effectiveRecords[effectiveRecords.length - 1]) : null;
+  return records.map(record => {
+    let eventType = 'Marcación';
+    if (record.isDuplicate) eventType = 'Duplicada';
+    else if (breakAnalysis.classification.has(recordKey(record))) eventType = breakAnalysis.classification.get(recordKey(record));
+    else if (recordKey(record) === firstEffectiveKey) eventType = 'Entrada';
+    else if (recordKey(record) === lastEffectiveKey) eventType = record.timestamp < scheduledEnd ? 'Salida Temprana' : 'Salida';
+    return classifiedEvent(record, eventType);
+  });
+}
+
+function classifiedEvent(record, eventType) {
+  return { eventId: record.event?.id || record.timestamp.toISOString(), timestamp: record.timestamp.toISOString(), eventType };
+}
+
+function recordKey(record) {
+  return record.event?.id || record.timestamp.toISOString();
+}
+
+function getBreakWindows(dateKey, settings) {
+  return normalizeBreakRules(settings).filter(rule => rule.enabled).map(rule => {
+    const start = parseDateTime(dateKey, rule.windowStart);
+    let end = parseDateTime(dateKey, rule.windowEnd);
+    if (end <= start) end.setDate(end.getDate() + 1);
+    return { ...rule, start, end };
+  }).sort((a, b) => a.start - b.start);
+}
+
+function normalizeBreakRules(settings) {
+  const input = Array.isArray(settings?.breakRules) ? settings.breakRules : DEFAULT_BREAK_RULES;
+  return input.map((rule, index) => ({
+    id: String(rule?.id || `break-${index + 1}`),
+    name: String(rule?.name || `Descanso ${index + 1}`),
+    enabled: rule?.enabled !== false,
+    windowStart: String(rule?.windowStart || DEFAULT_BREAK_RULES[index]?.windowStart || '09:30'),
+    windowEnd: String(rule?.windowEnd || DEFAULT_BREAK_RULES[index]?.windowEnd || '11:00'),
+    allowedMinutes: Math.max(0, Number(rule?.allowedMinutes ?? 30)),
+  }));
+}
+
+function isBreakRulesActive(dateKey, settings) {
+  return dateKey >= (settings?.breakRulesEffectiveFrom || DEFAULT_BREAK_RULES_EFFECTIVE_FROM);
+}
+
+function isStartOfAnotherBreakWindow(timestamp, currentWindow, windows) {
+  return windows.some(window => window.id !== currentWindow.id && timestamp >= window.start && timestamp <= window.end);
 }
 
 function workDateForEvent(timestamp, defaults, employee) {

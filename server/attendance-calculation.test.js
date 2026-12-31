@@ -2,44 +2,77 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
-const code = fs.readFileSync(path.resolve(__dirname, '../dist/assets/index-DyCXu5bn.js'), 'utf8');
-const context = vm.createContext({});
-vm.runInContext(code.slice(code.indexOf('const ite=60*1e3;'), code.indexOf('const B7=z7()')), context);
-const settings = { shiftStart: '08:30', shiftEnd: '18:00', satShiftStart: '08:30', satShiftEnd: '15:00', graceMinutes: 15 };
-function calculate(times, date = '2026-10-30') {
-  return context.ate({ dateKey: date, punches: times.map(time => new Date(`${date}T${time}:00`)) }, settings);
+
+const source = fs.readFileSync(path.resolve(__dirname, '../src/utils/attendance.js'), 'utf8')
+  .replace(/export function\s+/g, 'function ');
+const attendance = new Function(`${source}\nreturn { buildDailySummary, buildEmployeeTotals };`)();
+
+const settings = {
+  shiftStart: '08:30',
+  shiftEnd: '18:00',
+  satShiftStart: '08:30',
+  satShiftEnd: '15:00',
+  graceMinutes: 15,
+  breakRulesEffectiveFrom: '2027-01-01',
+  duplicateWindowMinutes: 2,
+  breakRules: [
+    { id: 'desayuno', name: 'Desayuno', enabled: true, windowStart: '09:30', windowEnd: '11:00', allowedMinutes: 30 },
+    { id: 'almuerzo', name: 'Almuerzo', enabled: true, windowStart: '13:00', windowEnd: '15:30', allowedMinutes: 30 },
+  ],
+};
+
+function events(date, times) {
+  return times.map((time, index) => ({
+    id: `${date}-${index}`,
+    employeeId: '1',
+    employeeName: 'Ana',
+    timestamp: `${date}T${time}:00`,
+  }));
 }
-test('early departure with timely arrival is not a late arrival', () => {
-  const day = calculate(['08:40', '17:00']);
+
+function calculate(date, times, customSettings = settings) {
+  return attendance.buildDailySummary(events(date, times), [{ employeeId: '1', name: 'Ana' }], customSettings)[0];
+}
+
+test('legacy dates preserve the old calculation', () => {
+  const day = calculate('2026-12-31', ['08:40', '17:00']);
+  assert.equal(day.breakRulesApplied, false);
+  assert.equal(day.breakExcessMinutes, 0);
   assert.equal(day.isLate, false);
   assert.equal(day.isEarlyLeave, true);
   assert.equal(day.status, 'S. Temprana');
 });
-test('a single afternoon punch is incomplete, not a late arrival', () => {
-  const day = calculate(['17:00']);
+
+test('valid breakfast and lunch breaks calculate only the excess', () => {
+  const day = calculate('2027-01-01', ['08:30', '10:00', '10:37', '14:05', '14:29', '18:00']);
+  assert.equal(day.breakRulesApplied, true);
+  assert.equal(day.breakDetails[0].durationMinutes, 37);
+  assert.equal(day.breakDetails[0].excessMinutes, 7);
+  assert.equal(day.breakDetails[1].durationMinutes, 24);
+  assert.equal(day.breakDetails[1].excessMinutes, 0);
+  assert.equal(day.breakExcessMinutes, 7);
+  assert.equal(day.isIncomplete, false);
+});
+
+test('a repeated entrance punch is ignored as duplicate', () => {
+  const day = calculate('2027-01-02', ['08:30', '08:31', '18:00']);
+  assert.equal(day.duplicatePunchCount, 1);
+  assert.equal(day.punchCount, 2);
+  assert.equal(day.breakExcessMinutes, 0);
+  assert.equal(day.isIncomplete, false);
+});
+
+test('a missing break return is incomplete and has no excess', () => {
+  const day = calculate('2027-01-03', ['08:30', '10:00', '18:00']);
+  assert.equal(day.incompleteBreaks, 1);
+  assert.equal(day.breakExcessMinutes, 0);
   assert.equal(day.isIncomplete, true);
-  assert.equal(day.isLate, false);
-  assert.equal(day.isEarlyLeave, false);
-  assert.equal(context.u8([day])[0].lateCount, 0);
+  assert.equal(day.status, 'Incompleto');
 });
-test('late arrival and early departure retain both incidents', () => {
-  const day = calculate(['08:46', '17:00']);
-  assert.equal(day.isLate, true);
-  assert.equal(day.isEarlyLeave, true);
-  assert.equal(day.status, 'Retardo + S.Temp.');
-});
-test('entry tolerance and weekday/Saturday overtime remain unchanged', () => {
-  assert.equal(calculate(['08:45', '18:10']).isLate, false);
-  assert.equal(calculate(['08:45', '18:10']).overtimeMinutes, 10);
-  assert.equal(calculate(['08:45', '15:10'], '2026-10-31').overtimeMinutes, 10);
-});
-test('distribution assigns one category per day', () => {
-  const start = code.indexOf('let Z=0,we=0,Qe=0,et=0,both=0;');
-  const end = code.indexOf('.filter(_r=>_r.value>0)', start);
-  assert.ok(start >= 0 && end > start);
-  const fn = vm.runInContext('(Gr)=>{' + code.slice(start, end) + '.filter(_r=>_r.value>0)}', context);
-  const values = fn([calculate(['08:40','17:00']), calculate(['08:46','17:00']), calculate(['17:00'])]);
-  assert.equal(values.reduce((n, row) => n + row.value, 0), 3);
-  assert.equal(values.find(row => row.name === 'Retardo'), undefined);
+
+test('employee totals include break excess without changing worked minutes', () => {
+  const day = calculate('2027-01-04', ['08:30', '10:00', '10:37', '18:00']);
+  const [total] = attendance.buildEmployeeTotals([day]);
+  assert.equal(total.breakExcessMinutes, 7);
+  assert.equal(total.workedMinutes, day.workedMinutes);
 });

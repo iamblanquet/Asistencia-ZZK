@@ -36,6 +36,21 @@ Los dispositivos se administran desde la app y se guardan en `server/data/device
 }
 ```
 
+Desde el 1 de enero de 2027 tambien se aplican, por dispositivo, las reglas configurables de desayuno y almuerzo. Las marcaciones anteriores conservan el calculo historico. Ejemplo:
+
+```json
+{
+  "breakRulesEffectiveFrom": "2027-01-01",
+  "duplicateWindowMinutes": 2,
+  "breakRules": [
+    { "id": "desayuno", "name": "Desayuno", "enabled": true, "windowStart": "09:30", "windowEnd": "11:00", "allowedMinutes": 30 },
+    { "id": "almuerzo", "name": "Almuerzo", "enabled": true, "windowStart": "13:00", "windowEnd": "15:30", "allowedMinutes": 30 }
+  ]
+}
+```
+
+El exceso se calcula como `duracion real - minutos permitidos`, sin convertirlo automaticamente en horas extra. Las checadas originales no se eliminan; los PDF de periodos anteriores al 1 de enero de 2027 conservan su formato y calculo actuales.
+
 Tambien puedes copiar `.env.example` a `.env` para definir un dispositivo base si la base local no existe:
 
 ```env
