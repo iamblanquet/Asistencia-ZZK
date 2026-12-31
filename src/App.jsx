@@ -3045,6 +3045,7 @@ function breakDetailLabel(row, breakId) {
   if (!row.breakRulesApplied) return '-';
   const detail = (row.breakDetails || []).find(item => item.id === breakId);
   if (!detail) return '-';
+  if (detail.status === 'No aplica') return 'No aplica';
   if (detail.status === 'Incompleto') return 'Incompleto';
   return `${detail.durationMinutes} min (+${detail.excessMinutes})`;
 }

@@ -449,6 +449,10 @@ function analyzeBreaks(records, dateKey, scheduledEnd, settings) {
     lastEventWasBreakReturn = returnIndex === records.length - 1;
     breakDetails.push({ id: window.id, name: window.name, durationMinutes, allowedMinutes: window.allowedMinutes, excessMinutes, status: excessMinutes > 0 ? 'Exceso' : 'Correcto' });
   }
+  if (!isBreakApplicable(dateKey, 'almuerzo')) {
+    breakDetails.push({ id: 'almuerzo', name: 'Almuerzo', applicable: false,
+      durationMinutes: 0, allowedMinutes: 0, excessMinutes: 0, status: 'No aplica' });
+  }
   return { breakMinutes, breakExcessMinutes, incompleteBreaks, breakDetails, classification, lastEventWasBreakReturn };
 }
 
@@ -483,12 +487,17 @@ function recordKey(record) {
 }
 
 function getBreakWindows(dateKey, settings) {
-  return normalizeBreakRules(settings).filter(rule => rule.enabled).map(rule => {
+  return normalizeBreakRules(settings).filter(rule => rule.enabled && isBreakApplicable(dateKey, rule.id)).map(rule => {
     const start = parseDateTime(dateKey, rule.windowStart);
     let end = parseDateTime(dateKey, rule.windowEnd);
     if (end <= start) end.setDate(end.getDate() + 1);
     return { ...rule, start, end };
   }).sort((a, b) => a.start - b.start);
+}
+
+function isBreakApplicable(dateKey, breakId) {
+  // Use the workday, including overnight shifts, rather than an individual punch date.
+  return breakId !== 'almuerzo' || parseInputDate(dateKey).getDay() !== 6;
 }
 
 function normalizeBreakRules(settings) {

@@ -51,6 +51,11 @@ Desde el 1 de enero de 2027 tambien se aplican, por dispositivo, las reglas conf
 
 El exceso se calcula como `duracion real - minutos permitidos`, sin convertirlo automaticamente en horas extra. Las checadas originales no se eliminan; los PDF de periodos anteriores al 1 de enero de 2027 conservan su formato y calculo actuales.
 
+En el flujo nuevo, el almuerzo no aplica los sabados: no se exige salida ni regreso,
+no produce excesos ni jornadas incompletas y aparece como `No aplica` en la columna
+Almuerzo de la tabla principal del PDF, sin anexos. El desayuno y el horario de
+salida sabatino conservan sus reglas. Las checadas se mantienen sin cambios.
+
 Tambien puedes copiar `.env.example` a `.env` para definir un dispositivo base si la base local no existe:
 
 ```env
