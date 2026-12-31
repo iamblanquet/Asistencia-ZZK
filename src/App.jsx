@@ -1762,6 +1762,14 @@ function App() {
                         <option value="Retardo + S.Temp.">Retardo + salida temprana</option>
                         <option value="Incompleto">Incompleto</option>
                         <option value="Sin horario">Sin horario</option>
+                        <optgroup label="Descansos">
+                          <option value="break-excess">Exceso de descanso</option>
+                          <option value="breakfast-excess">Exceso de desayuno</option>
+                          <option value="lunch-excess">Exceso de almuerzo</option>
+                          <option value="break-incomplete">Descanso incompleto</option>
+                          <option value="breakfast-incomplete">Desayuno incompleto</option>
+                          <option value="lunch-incomplete">Almuerzo incompleto</option>
+                        </optgroup>
                       </select>
                     </div>
                     <div className="attendance-order-control">

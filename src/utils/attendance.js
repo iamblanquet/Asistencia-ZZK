@@ -177,10 +177,33 @@ export function buildEmployeeTotals(rows) {
 
 export function filterAndSortDailyRows(rows, status = 'all', descending = false) {
   const direction = descending ? -1 : 1;
-  return rows.filter(row => status === 'all' || row.status === status).sort((a, b) => {
+  return rows.filter(row => matchesDailyStatus(row, status)).sort((a, b) => {
     const byDate = a.dateKey.localeCompare(b.dateKey);
     return direction * (byDate || a.employeeId.localeCompare(b.employeeId, 'es', { numeric: true }));
   });
+}
+
+function matchesDailyStatus(row, status) {
+  const details = row.breakDetails || [];
+  const hasExcess = id => details.some(detail => detail.id === id && detail.excessMinutes > 0);
+  const isBreakIncomplete = id => details.some(detail => detail.id === id && detail.status === 'Incompleto');
+  switch (status) {
+    case 'all': return true;
+    // Match incident flags so a combined status does not hide its individual incidents.
+    case 'Retardo': return row.isLate ?? row.status === status;
+    case 'S. Temprana': return row.isEarlyLeave ?? row.status === status;
+    case 'Retardo + S.Temp.': return row.isLate != null && row.isEarlyLeave != null
+      ? row.isLate && row.isEarlyLeave : row.status === status || row.status === 'Retardo + S. Temprana';
+    case 'Incompleto': return row.isIncomplete ?? row.status === status;
+    case 'Sin horario': return row.isScheduled === false || row.status === status;
+    case 'break-excess': return row.breakExcessMinutes > 0 || details.some(detail => detail.excessMinutes > 0);
+    case 'breakfast-excess': return hasExcess('desayuno');
+    case 'lunch-excess': return hasExcess('almuerzo');
+    case 'break-incomplete': return row.incompleteBreaks > 0 || details.some(detail => detail.status === 'Incompleto');
+    case 'breakfast-incomplete': return isBreakIncomplete('desayuno');
+    case 'lunch-incomplete': return isBreakIncomplete('almuerzo');
+    default: return row.status === status;
+  }
 }
 
 export function sortEventsNewestFirst(events) {
