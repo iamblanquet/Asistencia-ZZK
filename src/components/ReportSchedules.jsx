@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Check, Clock, Loader2, Plus, RefreshCw, Save, Search, Sun, Users, X } from 'lucide-react';
-import { dateLabel, normalizeSundaySchedule, resolveGeneralReportSchedule, resolveReportSchedule, todayInputValue } from '../utils/attendance';
+import { AlertTriangle, Check, Clock, Coffee, Loader2, Plus, RefreshCw, Save, Search, Sun, Users, X } from 'lucide-react';
+import { dateLabel, normalizeSundaySchedule, reportBreakSettings, resolveGeneralReportSchedule, resolveReportSchedule, todayInputValue } from '../utils/attendance';
+import BreakRulesEditor from './BreakRulesEditor';
 
 function assignmentAt(employee, date) {
   return [...(employee.scheduleAssignments || [])].filter(value => value.effectiveFrom <= date)
     .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom)).at(-1)?.groupId || null;
 }
 
-export default function ReportSchedules({ device, getJson, apiRequest, onClose, onSaved, initialGroupId = 'general' }) {
+export default function ReportSchedules({ device, getJson, apiRequest, onClose, onSaved, initialGroupId = 'general', initialTab = 'schedules' }) {
   const [groups, setGroups] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [defaults, setDefaults] = useState(device);
@@ -23,6 +24,10 @@ export default function ReportSchedules({ device, getJson, apiRequest, onClose, 
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [revision, setRevision] = useState(null);
+  const [activeTab, setActiveTab] = useState(initialTab === 'breaks' ? 'breaks' : 'schedules');
+  const [breakSettings, setBreakSettings] = useState(() => reportBreakSettings(device));
+  const [breakDirty, setBreakDirty] = useState(false);
+  const [breakSaving, setBreakSaving] = useState(false);
   const dialog = useRef(null);
   const mounted = useRef(true);
   const selectAll = useRef(null);
@@ -57,12 +62,13 @@ export default function ReportSchedules({ device, getJson, apiRequest, onClose, 
       if (!mounted.current) return;
       const general = { ...data.device, generalReportSchedule: data.generalReportSchedule };
       setGroups(data.groups); setEmployees(data.employees); setDefaults(general);
+      setBreakSettings(reportBreakSettings(data.device)); setBreakDirty(false);
       fill(initialGroupId, effectiveFrom, data.groups, data.employees, general);
     } catch (err) { if (mounted.current) setError(err.message); }
     finally { if (mounted.current) setBusy(false); }
   }
-  function confirmDiscard() { return !dirty || window.confirm('Descartar los cambios sin guardar de este horario?'); }
-  function close() { if (!saving && confirmDiscard()) onClose(); }
+  function confirmDiscard(all = false) { return !(dirty || (all && breakDirty)) || window.confirm('¿Descartar los cambios sin guardar?'); }
+  function close() { if (!saving && !breakSaving && confirmDiscard(true)) onClose(); }
   function changeField(field, value) { setSettings(current => ({ ...current, [field]: value })); setDirty(true); setSuccess(''); }
   function toggle(id) {
     setSelected(current => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
@@ -85,6 +91,7 @@ export default function ReportSchedules({ device, getJson, apiRequest, onClose, 
 
   async function submit(event) {
     event.preventDefault();
+    if (busy || breakSaving) return;
     if (!isGeneral && (moves || removed) && !window.confirm(`Guardar desde ${dateLabel(effectiveFrom)}? ${moves} colaboradores cambiaran de grupo y ${removed} volveran al horario general.`)) return;
     setBusy(true); setSaving(true); setError(''); setSuccess('');
     try {
@@ -107,10 +114,39 @@ export default function ReportSchedules({ device, getJson, apiRequest, onClose, 
     } catch (err) { if (mounted.current) setError(err.message); }
     finally { if (mounted.current) { setBusy(false); setSaving(false); } }
   }
+  async function submitBreaks(event) {
+    event.preventDefault();
+    if (!breakDirty || busy || breakSaving) return;
+    setBreakSaving(true); setError(''); setSuccess('');
+    try {
+      const data = await apiRequest(`/api/devices/${encodeURIComponent(device.id)}`, {
+        method: 'PUT', body: JSON.stringify({
+          breakRulesEffectiveFrom: breakSettings.breakRulesEffectiveFrom,
+          duplicateWindowMinutes: Number(breakSettings.duplicateWindowMinutes),
+          breakRules: breakSettings.breakRules.map(rule => ({ ...rule, allowedMinutes: Number(rule.allowedMinutes) })),
+        }),
+      });
+      if (!mounted.current) return;
+      setBreakSettings(reportBreakSettings(data)); setBreakDirty(false);
+      setDefaults(current => ({ ...current, ...reportBreakSettings(data) }));
+      setSuccess('Descansos guardados.');
+      void onSaved();
+    } catch (err) { if (mounted.current) setError(err.message); }
+    finally { if (mounted.current) setBreakSaving(false); }
+  }
+  function switchTab(next) { setActiveTab(next); setError(''); setSuccess(''); }
+  function tabKeydown(event) {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 'schedules' : event.key === 'End' ? 'breaks' : activeTab === 'schedules' ? 'breaks' : 'schedules';
+    switchTab(next);
+    dialog.current.querySelector(`#report-settings-tab-${next}`)?.focus();
+  }
   function keydown(event) {
     if (event.key === 'Escape') { event.stopPropagation(); close(); }
     if (event.key === 'Tab') {
-      const controls = [...dialog.current.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled)')];
+      const controls = [...dialog.current.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),summary')]
+        .filter(control => control.tabIndex !== -1 && control.getClientRects().length > 0);
       const first = controls[0], last = controls.at(-1);
       if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) { event.preventDefault(); last?.focus(); }
       else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialog.current)) { event.preventDefault(); first?.focus(); }
@@ -119,14 +155,23 @@ export default function ReportSchedules({ device, getJson, apiRequest, onClose, 
 
   return <div className="modal-overlay report-schedules-overlay" onClick={close}>
     <section ref={dialog} className="modal-content report-schedules-modal" role="dialog" aria-modal="true" aria-labelledby="report-schedules-title" tabIndex={-1} onClick={event => event.stopPropagation()} onKeyDown={keydown}>
-      <div className="enrollment-heading"><h3 id="report-schedules-title"><Clock size={20} /> Grupos de horario</h3>
-        <button type="button" className="enrollment-close" aria-label="Cerrar horarios" title="Cerrar" onClick={close} disabled={saving}><X size={20} /></button>
+      <header className="report-settings-heading">
+        <div className="enrollment-heading"><h3 id="report-schedules-title"><Clock size={20} aria-hidden="true" /> Horarios y descansos</h3>
+          <button type="button" className="enrollment-close" aria-label="Cerrar horarios y descansos" title="Cerrar" onClick={close} disabled={saving || breakSaving}><X size={20} /></button>
+        </div>
+        <div className="report-settings-context"><strong>{device.name}</strong><span>Configuración de reportes</span></div>
+      </header>
+      <div className="report-settings-tabs" role="tablist" aria-label="Configuración de reportes" onKeyDown={tabKeydown}>
+        {[['schedules', 'Horarios y grupos', Clock, dirty], ['breaks', 'Descansos', Coffee, breakDirty]].map(([id, label, Icon, changed]) =>
+          <button key={id} id={`report-settings-tab-${id}`} type="button" role="tab" aria-selected={activeTab === id}
+            aria-controls={`report-settings-panel-${id}`} tabIndex={activeTab === id ? 0 : -1} disabled={busy || breakSaving}
+            onClick={() => switchTab(id)}><Icon size={17} aria-hidden="true" /><span>{label}</span>{changed && <span className="report-settings-dirty" role="img" aria-label="Cambios sin guardar" title="Cambios sin guardar" />}</button>)}
       </div>
-      <div className="enrollment-target"><strong>{device.name}</strong><span>Horarios de reportes</span></div>
+      <div className="report-settings-body" aria-busy={busy || breakSaving}>
       {error && <div className="enrollment-error" role="alert"><AlertTriangle size={17} /><span>{error}</span></div>}
       {success && <div className="enrollment-feedback is-success" role="status"><Check size={18} /><span>{success}</span></div>}
-      <form onSubmit={submit}>
-        <fieldset className="enrollment-fields" disabled={busy}>
+      <form id="report-settings-panel-schedules" role="tabpanel" aria-labelledby="report-settings-tab-schedules" hidden={activeTab !== 'schedules'} onSubmit={submit}>
+        <fieldset className="enrollment-fields" disabled={busy || breakSaving}>
           <div className="schedule-group-picker">
             <div className="field"><label htmlFor="report-schedule-group">Horario</label>
               <select id="report-schedule-group" value={groupId} onChange={event => { if (confirmDiscard()) fill(event.target.value, effectiveFrom); }}>
@@ -135,8 +180,8 @@ export default function ReportSchedules({ device, getJson, apiRequest, onClose, 
                 {groups.map(group => <option key={group.id} value={group.id}>{group.name} ({employees.filter(employee => assignmentAt(employee, effectiveFrom) === group.id).length})</option>)}
               </select>
             </div>
-            <button type="button" className="btn-action btn-action-secondary" onClick={() => { if (confirmDiscard()) fill('', effectiveFrom); }}><Plus size={16} /> Nuevo</button>
-            <button type="button" className="schedule-icon-button" title="Volver a cargar horarios" aria-label="Volver a cargar horarios" onClick={() => { if (confirmDiscard()) void reload(); }}><RefreshCw size={17} /></button>
+            <button type="button" className="schedule-icon-button" title="Nuevo horario" aria-label="Nuevo horario" onClick={() => { if (confirmDiscard()) fill('', effectiveFrom); }}><Plus size={17} /></button>
+            <button type="button" className="schedule-icon-button" title="Volver a cargar configuración" aria-label="Volver a cargar configuración" onClick={() => { if (confirmDiscard(true)) void reload(); }}><RefreshCw size={17} /></button>
           </div>
           <div className={`schedule-editor-grid${isGeneral ? ' is-general' : ''}`}>
             <div className="schedule-definition">
@@ -188,12 +233,22 @@ export default function ReportSchedules({ device, getJson, apiRequest, onClose, 
             </div>
           </div>
         </fieldset>
-        <div className="enrollment-actions schedule-actions">
-          {busy && <span className="schedule-loading" role="status"><Loader2 size={17} className="spin" /> Procesando...</span>}
-          <button type="button" className="btn-action btn-action-secondary" onClick={close} disabled={saving}>Cerrar</button>
-          <button type="submit" className="btn-action btn-action-primary" disabled={busy || !name.trim() || !effectiveFrom || (!dirty && !!groupId)}><Save size={16} /> Guardar horario</button>
-        </div>
       </form>
+      <form id="report-settings-panel-breaks" role="tabpanel" aria-labelledby="report-settings-tab-breaks" hidden={activeTab !== 'breaks'} onSubmit={submitBreaks}>
+          <div className="report-settings-section-heading"><h4>Descansos configurables</h4><span>Todos los grupos de {device.name}</span></div>
+          <fieldset className="enrollment-fields" disabled={busy || breakSaving}>
+            <BreakRulesEditor value={breakSettings} onChange={value => { setBreakSettings(value); setBreakDirty(true); setSuccess(''); }} />
+          </fieldset>
+      </form>
+      </div>
+      <footer className="enrollment-actions schedule-actions report-settings-footer">
+        {(busy || breakSaving) && <span className="schedule-loading" role="status"><Loader2 size={17} className="spin" /> {saving || breakSaving ? 'Guardando...' : 'Cargando...'}</span>}
+        <button type="button" className="btn-action btn-action-secondary" onClick={close} disabled={saving || breakSaving}>Cerrar</button>
+        <button type="submit" form={`report-settings-panel-${activeTab}`} className="btn-action btn-action-primary"
+          disabled={busy || breakSaving || (activeTab === 'breaks' ? !breakDirty : !name.trim() || !effectiveFrom || (!dirty && !!groupId))}>
+          <Save size={16} aria-hidden="true" />{activeTab === 'breaks' ? 'Guardar descansos' : 'Guardar horario'}
+        </button>
+      </footer>
     </section>
   </div>;
 }

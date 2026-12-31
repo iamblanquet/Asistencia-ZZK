@@ -8,6 +8,14 @@ const DEFAULT_BREAK_RULES = [
   { id: 'almuerzo', name: 'Almuerzo', enabled: true, windowStart: '13:00', windowEnd: '15:30', allowedMinutes: 30 },
 ];
 
+export function reportBreakSettings(settings = {}) {
+  return {
+    breakRulesEffectiveFrom: settings.breakRulesEffectiveFrom || DEFAULT_BREAK_RULES_EFFECTIVE_FROM,
+    duplicateWindowMinutes: settings.duplicateWindowMinutes ?? DEFAULT_DUPLICATE_WINDOW_MINUTES,
+    breakRules: normalizeBreakRules(settings),
+  };
+}
+
 export function todayInputValue() {
   return toInputDate(new Date());
 }

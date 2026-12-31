@@ -4,6 +4,7 @@ import FingerprintEnrollment from './components/FingerprintEnrollment';
 import DeviceUserAction from './components/DeviceUserAction';
 import BiometricBackups from './components/BiometricBackups';
 import ReportSchedules from './components/ReportSchedules';
+import BreakRulesEditor from './components/BreakRulesEditor';
 import AssignReportSchedule from './components/AssignReportSchedule';
 import IssueNameTick from './components/IssueNameTick';
 import asistoPdfLogo from './assets/asisto-logo-pdf.png?inline';
@@ -654,6 +655,10 @@ function App() {
   function openConfigModal() {
     const list = devices.length > 0 ? devices : [device];
     const dev = list.find(d => d.id === activeDeviceId) || list[0] || device;
+    if (currentUser?.role !== 'admin') {
+      setSchedulesOpen({ deviceId: dev.id });
+      return;
+    }
     setSelectedEditDeviceId(dev.id || 'dev-default');
     setEditName(dev.name || 'ZKTeco');
     setEditIp(dev.ip || '172.28.10.105');
@@ -745,10 +750,10 @@ function App() {
         port: Number(editPort),
         model: editModel,
         protocol: editProtocol,
-        breakRulesEffectiveFrom: editBreakRulesEffectiveFrom,
-        duplicateWindowMinutes: Number(editDuplicateWindowMinutes),
-        breakRules: editBreakRules.map(rule => ({ ...rule, allowedMinutes: Number(rule.allowedMinutes || 0) })),
         ...(selectedEditDeviceId === 'new' ? {
+          breakRulesEffectiveFrom: editBreakRulesEffectiveFrom,
+          duplicateWindowMinutes: Number(editDuplicateWindowMinutes),
+          breakRules: editBreakRules.map(rule => ({ ...rule, allowedMinutes: Number(rule.allowedMinutes || 0) })),
           shiftStart: editShiftStart,
           shiftEnd: editShiftEnd,
           satShiftStart: editSatShiftStart,
@@ -1016,14 +1021,6 @@ function App() {
       ...current,
       [key]: key.includes('Minutes') ? Math.max(0, Number(value || 0)) : value,
     }));
-  }
-
-  function updateEditBreakRule(id, key, value) {
-    setEditBreakRules(current => current.map(rule => (
-      rule.id === id
-        ? { ...rule, [key]: key === 'allowedMinutes' ? Math.max(0, Number(value || 0)) : value }
-        : rule
-    )));
   }
 
   const hasSavedData = employees.length > 0 || events.length > 0;
@@ -2635,44 +2632,21 @@ function App() {
                         </div>
                       </div>
                     </div> : <div className="form-card-section">
-                      <div className="card-section-title">Horarios de reportes</div>
+                      <div className="card-section-title">Configuración de reportes</div>
                       <button type="button" className="btn-action btn-action-secondary" onClick={() => {
                         setIsConfigOpen(false); setSchedulesOpen({ deviceId: selectedEditDeviceId });
-                      }}><Clock size={16} /> Gestionar horarios</button>
+                      }}><Clock size={16} /> Horarios y descansos</button>
                     </div>}
 
-                    <div className="form-card-section">
+                    {selectedEditDeviceId === 'new' && <div className="form-card-section">
                       <div className="card-section-title">Descansos configurables</div>
-                      <div className="fields-row-grid">
-                        <div className="field">
-                          <label htmlFor="break-effective-date">Aplicar desde</label>
-                          <input id="break-effective-date" type="date" value={editBreakRulesEffectiveFrom} onChange={(e) => setEditBreakRulesEffectiveFrom(e.target.value)} />
-                        </div>
-                        <div className="field">
-                          <label htmlFor="duplicate-window">Ventana de duplicado</label>
-                          <div className="numeric-field-wrap">
-                            <input id="duplicate-window" type="number" min="0" max="10" value={editDuplicateWindowMinutes} onChange={(e) => setEditDuplicateWindowMinutes(Math.max(0, Number(e.target.value || 0)))} />
-                            <span className="field-unit">minutos</span>
-                          </div>
-                        </div>
-                      </div>
-                      {editBreakRules.map((rule) => (
-                        <div key={rule.id} className="schedule-day-row" style={{ marginTop: '12px' }}>
-                          <div className="day-label" style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-                            <input type="checkbox" checked={rule.enabled !== false} onChange={(e) => updateEditBreakRule(rule.id, 'enabled', e.target.checked)} />
-                            {rule.name}
-                          </div>
-                          <div className="time-inputs-group">
-                            <div className="time-field"><span className="field-sublabel">Desde</span><input type="time" value={rule.windowStart} onChange={(e) => updateEditBreakRule(rule.id, 'windowStart', e.target.value)} /></div>
-                            <span className="connector">a</span>
-                            <div className="time-field"><span className="field-sublabel">Hasta</span><input type="time" value={rule.windowEnd} onChange={(e) => updateEditBreakRule(rule.id, 'windowEnd', e.target.value)} /></div>
-                            <div className="time-field"><span className="field-sublabel">Permitido</span><input type="number" min="0" max="240" value={rule.allowedMinutes} onChange={(e) => updateEditBreakRule(rule.id, 'allowedMinutes', e.target.value)} /></div>
-                            <span className="field-unit">min</span>
-                          </div>
-                        </div>
-                      ))}
-                      <p className="modal-subtitle" style={{ marginTop: '10px' }}>Las marcaciones anteriores a la fecha indicada conservan el cálculo y el formato de reporte actuales.</p>
-                    </div>
+                      <BreakRulesEditor value={{ breakRulesEffectiveFrom: editBreakRulesEffectiveFrom,
+                        duplicateWindowMinutes: editDuplicateWindowMinutes, breakRules: editBreakRules }} onChange={value => {
+                        setEditBreakRulesEffectiveFrom(value.breakRulesEffectiveFrom);
+                        setEditDuplicateWindowMinutes(value.duplicateWindowMinutes);
+                        setEditBreakRules(value.breakRules);
+                      }} />
+                    </div>}
 
                     {/* General Settings Section (SOLO ADMIN) */}
                     {currentUser?.role === 'admin' && (
