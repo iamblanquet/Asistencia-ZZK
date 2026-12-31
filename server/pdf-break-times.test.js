@@ -115,6 +115,35 @@ test('the general PDF summary also removes extra discount while preserving its o
   assert.equal(sample.totals[0].breakExcessMinutes, 15);
 });
 
+test('PDF durations and excess labels respect the threshold and complete minutes with real times and Saturday No aplica', async () => {
+  const sample = await renderer([
+    { id: 'fri-entry', employeeId: '2', timestamp: '2027-01-08T08:00:00' },
+    { id: 'fri-breakfast-out', employeeId: '2', timestamp: '2027-01-08T10:00:00' },
+    { id: 'fri-breakfast-in', employeeId: '2', timestamp: '2027-01-08T10:30:59' },
+    { id: 'fri-lunch-out', employeeId: '2', timestamp: '2027-01-08T13:00:00' },
+    { id: 'fri-lunch-in', employeeId: '2', timestamp: '2027-01-08T13:40:00' },
+    { id: 'fri-exit', employeeId: '2', timestamp: '2027-01-08T17:00:00' },
+    { id: 'sat-entry', employeeId: '2', timestamp: '2027-01-09T08:00:00' },
+    { id: 'sat-breakfast-out', employeeId: '2', timestamp: '2027-01-09T10:00:00' },
+    { id: 'sat-breakfast-in', employeeId: '2', timestamp: '2027-01-09T10:39:59' },
+    { id: 'sat-exit', employeeId: '2', timestamp: '2027-01-09T15:00:00' },
+  ]);
+  sample.context.drawEmployeePage(sample.doc, sample.args);
+  const table = sample.tables[0];
+  const breakfast = table.head[0].indexOf('Desayuno\nSalida / regreso');
+  const lunch = table.head[0].indexOf('Almuerzo\nSalida / regreso');
+  assert.equal(table.body[0][breakfast], '10:00 / 10:30\n30 min (+0)');
+  assert.equal(table.body[0][lunch], '13:00 / 13:40\n40 min (+10)');
+  assert.equal(table.body[1][breakfast], '10:00 / 10:39\n39 min (+0)');
+  assert.equal(table.body[1][lunch], 'No aplica');
+  assert.equal(table.body[1].at(-1), 'A tiempo');
+  assert.equal(sample.totals[0].breakExcessMinutes, 10);
+  assert.equal(table.head[0].includes('Desc. extra'), false);
+  if (process.env.ASISTENCIA_QA_PDF_PRECISION) {
+    fs.writeFileSync(process.env.ASISTENCIA_QA_PDF_PRECISION, Buffer.from(sample.doc.output('arraybuffer')));
+  }
+});
+
 test('historical PDFs retain their original columns and mixed periods do not invent old break times', async () => {
   const historical = await renderer(punches('2026-12-31', ['08:00', '17:00']));
   historical.context.drawEmployeePage(historical.doc, historical.args);

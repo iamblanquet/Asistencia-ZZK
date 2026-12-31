@@ -43,15 +43,22 @@ test('legacy dates preserve the old calculation', () => {
   assert.equal(day.status, 'S. Temprana');
 });
 
-test('valid breakfast and lunch breaks calculate only the excess', () => {
-  const day = calculate('2027-01-01', ['08:30', '10:00', '10:37', '14:05', '14:29', '18:00']);
+test('breakfast and lunch charge the full excess once its ten-minute threshold is reached', () => {
+  const day = calculate('2027-01-01', ['08:30', '10:00', '10:40', '14:05', '14:29', '18:00']);
   assert.equal(day.breakRulesApplied, true);
-  assert.equal(day.breakDetails[0].durationMinutes, 37);
-  assert.equal(day.breakDetails[0].excessMinutes, 7);
+  assert.equal(day.breakDetails[0].durationMinutes, 40);
+  assert.equal(day.breakDetails[0].excessMinutes, 10);
   assert.equal(day.breakDetails[1].durationMinutes, 24);
   assert.equal(day.breakDetails[1].excessMinutes, 0);
-  assert.equal(day.breakExcessMinutes, 7);
+  assert.equal(day.breakExcessMinutes, 10);
   assert.equal(day.isIncomplete, false);
+});
+
+test('complete breaks below the threshold preserve their duration without an excess incident', () => {
+  const day = calculate('2027-01-04', ['08:30', '10:00', '10:37', '14:00', '14:39', '18:00']);
+  assert.deepEqual(day.breakDetails.map(detail => detail.durationMinutes), [37, 39]);
+  assert.equal(day.breakExcessMinutes, 0);
+  assert.equal(day.status, 'A tiempo');
 });
 
 test('a repeated entrance punch is ignored as duplicate', () => {
@@ -71,8 +78,8 @@ test('a missing break return is incomplete and has no excess', () => {
 });
 
 test('employee totals include break excess without changing worked minutes', () => {
-  const day = calculate('2027-01-04', ['08:30', '10:00', '10:37', '18:00']);
+  const day = calculate('2027-01-04', ['08:30', '10:00', '10:45', '18:00']);
   const [total] = attendance.buildEmployeeTotals([day]);
-  assert.equal(total.breakExcessMinutes, 7);
+  assert.equal(total.breakExcessMinutes, 15);
   assert.equal(total.workedMinutes, day.workedMinutes);
 });

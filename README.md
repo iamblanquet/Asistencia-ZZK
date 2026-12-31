@@ -49,7 +49,14 @@ Desde el 1 de enero de 2027 tambien se aplican, por dispositivo, las reglas conf
 }
 ```
 
-El exceso se calcula como `duracion real - minutos permitidos`, sin convertirlo automaticamente en horas extra. Las checadas originales no se eliminan; los PDF de periodos anteriores al 1 de enero de 2027 conservan su formato y calculo actuales.
+El exceso se calcula por descanso como `duracion real - minutos permitidos`.
+Solo se registra cuando alcanza 10 minutos completos; entonces se cuenta todo
+el exceso, sin redondear ni acumular fracciones o margenes entre descansos.
+Con 30 minutos permitidos, hasta `39:59` no hay exceso, `40:00` y `40:59`
+registran 10 minutos, y `41:00` registra 11 minutos. La duracion real sigue
+visible aunque no alcance el umbral. No se convierte automaticamente en horas
+extra. Las checadas originales no se eliminan; los PDF de periodos anteriores al
+1 de enero de 2027 conservan su formato y calculo actuales.
 
 En el flujo nuevo, el almuerzo no aplica los sabados: no se exige salida ni regreso,
 no produce excesos ni jornadas incompletas y aparece como `No aplica` en la columna

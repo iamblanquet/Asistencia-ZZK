@@ -2,6 +2,7 @@ const MINUTE = 60 * 1000;
 const PUNCH_ATTEMPT_WINDOW = 5 * MINUTE;
 const DEFAULT_BREAK_RULES_EFFECTIVE_FROM = '2027-01-01';
 const DEFAULT_DUPLICATE_WINDOW_MINUTES = 2;
+const BREAK_EXCESS_THRESHOLD_MINUTES = 10;
 const DEFAULT_BREAK_RULES = [
   { id: 'desayuno', name: 'Desayuno', enabled: true, windowStart: '09:30', windowEnd: '11:00', allowedMinutes: 30 },
   { id: 'almuerzo', name: 'Almuerzo', enabled: true, windowStart: '13:00', windowEnd: '15:30', allowedMinutes: 30 },
@@ -450,8 +451,10 @@ function analyzeBreaks(records, dateKey, scheduledEnd, settings) {
     const returned = records[returnIndex];
     used.add(returnIndex);
     classification.set(recordKey(returned), `Regreso de ${window.name.toLowerCase()}`);
-    const durationMinutes = Math.max(0, minutesBetween(exit.timestamp, returned.timestamp));
-    const excessMinutes = Math.max(0, durationMinutes - window.allowedMinutes);
+    const elapsedMinutes = Math.max(0, (returned.timestamp - exit.timestamp) / MINUTE);
+    const durationMinutes = Math.floor(elapsedMinutes);
+    const completedExcessMinutes = Math.max(0, Math.floor(elapsedMinutes - window.allowedMinutes));
+    const excessMinutes = completedExcessMinutes >= BREAK_EXCESS_THRESHOLD_MINUTES ? completedExcessMinutes : 0;
     breakMinutes += durationMinutes;
     breakExcessMinutes += excessMinutes;
     lastEventWasBreakReturn = returnIndex === records.length - 1;
