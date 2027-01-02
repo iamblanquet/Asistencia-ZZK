@@ -5,6 +5,7 @@ import DeviceUserAction from './components/DeviceUserAction';
 import BiometricBackups from './components/BiometricBackups';
 import ReportSchedules from './components/ReportSchedules';
 import BreakRulesEditor from './components/BreakRulesEditor';
+import DailyAttendanceTable from './components/DailyAttendanceTable';
 import AssignReportSchedule from './components/AssignReportSchedule';
 import IssueNameTick from './components/IssueNameTick';
 import asistoPdfLogo from './assets/asisto-logo-pdf.png?inline';
@@ -70,9 +71,11 @@ import {
   addDays,
   buildDailySummary,
   buildEmployeeTotals,
+  breakPunchLabel,
   enrichAttendanceEvents,
   resolveReportSchedule,
   filterAndSortDailyRows,
+  finalPunchLabel,
   sortEventsNewestFirst,
   dateLabel,
   dateTimeLabel,
@@ -1791,49 +1794,7 @@ function App() {
                   </div>
                 </div>
                 <div className="table-responsive">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th aria-sort={attendanceDescending ? 'descending' : 'ascending'}>Fecha</th>
-                        <th>No.</th>
-                        <th>Colaborador</th>
-                        <th>Entrada</th>
-                        <th>Salida</th>
-                        <th>Trabajadas</th>
-                        <th>Retardo</th>
-                        <th>S. Temp.</th>
-                        <th>Extra</th>
-                        <th>Desc. extra</th>
-                        <th>Estado</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {attendanceTableRows.map((row) => (
-                        <tr key={`${row.employeeId}-${row.dateKey}`}>
-                          <td>{dateLabel(row.dateKey)}</td>
-                          <td>{row.employeeId}</td>
-                          <td>{row.employeeName}<small className="attendance-schedule-detail">{row.scheduleName} · {row.isScheduled === false ? 'Sin horario' : `${row.shiftStart} - ${row.shiftEnd}`}</small></td>
-                          <td>{row.firstPunch ? timeLabel(row.firstPunch) : '-'}</td>
-                          <td>{row.lastPunch && !row.isIncomplete ? timeLabel(row.lastPunch) : '-'}</td>
-                          <td>{durationLabel(row.workedMinutes)}</td>
-                          <td>{row.isLate ? `${row.lateMinutes} min` : '-'}</td>
-                          <td>{row.isEarlyLeave ? `${row.earlyLeaveMinutes} min` : '-'}</td>
-                          <td>{durationLabel(row.overtimeMinutes)}</td>
-                          <td>{row.breakRulesApplied ? durationLabel(row.breakExcessMinutes) : '-'}</td>
-                          <td>
-                            <span className={`status-pill ${row.isScheduled === false ? 'early' : row.isIncomplete ? 'open' : row.isEarlyLeave && row.isLate ? 'early' : row.isLate ? 'late' : row.isEarlyLeave ? 'early' : row.breakExcessMinutes > 0 ? 'late' : 'ok'}`}>
-                              {row.status}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                      {!attendanceTableRows.length && (
-                        <tr>
-                          <td colSpan="11" className="empty-cell">Sin registros para los filtros actuales</td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
+                  <DailyAttendanceTable rows={attendanceTableRows} descending={attendanceDescending} />
                 </div>
               </div>
             </>
@@ -3024,8 +2985,8 @@ function breakDetailLabel(row, breakId, includeTimes = false) {
   if (detail.status === 'No aplica') return 'No aplica';
   const label = detail.status === 'Incompleto' ? 'Incompleto' : `${detail.durationMinutes} min (+${detail.excessMinutes})`;
   if (!includeTimes) return label;
-  const exit = detail.exitTimestamp ? timeLabel(detail.exitTimestamp) : '-';
-  const returned = detail.returnTimestamp ? timeLabel(detail.returnTimestamp) : '-';
+  const exit = breakPunchLabel(row, breakId, 'exit');
+  const returned = breakPunchLabel(row, breakId, 'return');
   return `${exit} / ${returned}\n${label}`;
 }
 
@@ -3109,7 +3070,7 @@ function drawEmployeePage(doc, { employeeId, employeeName, empRows, empTotal, ra
       `${row.scheduleName || 'Horario general'}\n${row.isScheduled === false ? 'Sin horario' : `${row.shiftStart} - ${row.shiftEnd}`}`,
       row.isScheduled === false ? '-' : `${row.graceMinutes} min`,
       row.firstPunch ? timeLabel(row.firstPunch) : '-',
-      row.lastPunch && row.hasFinalPunch ? timeLabel(row.lastPunch) : '-',
+      finalPunchLabel(row),
       durationLabel(row.workedMinutes),
       row.isLate ? 'Sí' : 'No',
       row.isLate ? `${row.lateMinutes} min` : '0 min',

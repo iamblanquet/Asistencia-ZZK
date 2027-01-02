@@ -78,6 +78,30 @@ test('event CSV preserves calendar dates, timestamps and classified event types'
   assert.match(csv, /"2026-11-04","08:00","2026-11-04T14:00:00.000Z","20","Mauricio","Entrada","tcp","","6"/);
 });
 
+test('attendance and per-collaborator CSV include all four real break times and Saturday No aplica', async () => {
+  const { buildDailySummary } = await helpers;
+  const { attendanceCsv, employeeCsvFiles } = await exportsModule;
+  const events = [['2027-01-08', ['08:00', '10:00', '10:30', '13:00', '13:45', '17:00']],
+    ['2027-01-09', ['08:00', '10:00', '10:30', '15:00']]]
+    .flatMap(([date, times]) => times.map(time => ({ employeeId: '20', timestamp: `${date}T${time}:00` })));
+  const rows = buildDailySummary(events, [{ employeeId: '20', name: 'Ana' }], { ...settings, satShiftStart: '08:00', satShiftEnd: '15:00' });
+  const csv = attendanceCsv(rows, device, range);
+  assert.match(csv, /"Salida desayuno","Entrada desayuno","Salida almuerzo","Entrada almuerzo"/);
+  assert.match(csv, /,"10:00","10:30","13:00","13:45","Si"/);
+  assert.match(csv, /,"10:00","10:30","No aplica","No aplica","Si"/);
+  assert.equal(employeeCsvFiles(rows, device, range)[0].content, csv);
+});
+
+test('CSV leaves work departure blank for a last break movement but preserves a real departure with a missing break return', async () => {
+  const { buildDailySummary } = await helpers;
+  const { attendanceCsv } = await exportsModule;
+  for (const [times, expected] of [[['08:00', '10:00'], ''], [['08:00', '13:00', '17:00'], '17:00']]) {
+    const rows = buildDailySummary(times.map(time => ({ employeeId: '20', timestamp: `2027-01-08T${time}:00` })), [{ employeeId: '20', name: 'Ana' }], settings);
+    const csv = attendanceCsv(rows, device, range);
+    assert.ok(csv.includes(`,"08:00","${expected}",`));
+  }
+});
+
 test('Sunday CSV distinguishes unplanned work from a scheduled Sunday without losing punches', async () => {
   const { buildDailySummary } = await helpers;
   const { attendanceCsv } = await exportsModule;

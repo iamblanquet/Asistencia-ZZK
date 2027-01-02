@@ -75,6 +75,16 @@ test('a missing break return retains its actual exit and never borrows the final
   assert.equal(sample.api.timeLabel(sample.rows[0].lastPunch), '17:00');
 });
 
+test('PDF distinguishes the last break movement from a real final departure on an incomplete day', async () => {
+  for (const [times, expected] of [[['08:00', '10:00'], '-'], [['08:00', '13:00', '17:00'], '17:00']]) {
+    const sample = await renderer(punches('2027-01-08', times));
+    sample.context.drawEmployeePage(sample.doc, sample.args);
+    const table = sample.tables[0];
+    assert.equal(table.body[0][table.head[0].indexOf('Salida')], expected);
+    assert.equal(sample.rows[0].isIncomplete, true);
+  }
+});
+
 test('the main PDF prints breakfast and lunch exit/return times without an extra-discount column or annex', async () => {
   const sample = await renderer([
     ...punches('2027-01-08', ['08:00', '10:00', '10:30', '13:00', '13:45', '17:00']),

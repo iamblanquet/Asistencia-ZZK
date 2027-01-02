@@ -1,4 +1,4 @@
-import { dateTimeLabel, durationLabel, timeLabel } from './attendance';
+import { breakPunchLabel, dateTimeLabel, durationLabel, finalPunchLabel, timeLabel } from './attendance';
 
 function cell(value) {
   let text = value == null ? '' : String(value).replace(/\0/g, '');
@@ -19,18 +19,22 @@ export function exportFilePart(value) {
 const deviceHeaders = ['ID biometrico', 'Biometrico', 'IP', 'Desde', 'Hasta'];
 const deviceValues = (device, range = {}) => [String(device.id || ''), device.name || '', device.ip || '', range.from || '', range.to || ''];
 const iso = value => value ? new Date(value).toISOString() : '';
+const optionalTime = label => label === '-' ? '' : label;
 
 export function attendanceCsv(rows, device, range) {
   return encodeCsv([[...deviceHeaders, 'Fecha', 'ID colaborador', 'Colaborador', 'Horario', 'Entrada programada', 'Salida programada',
     'Tolerancia entrada (min)', 'Entrada', 'Salida', 'Entrada ISO UTC', 'Salida ISO UTC', 'Trabajadas', 'Trabajadas (min)',
     'Programadas (min)', 'Retardo', 'Retardo (min)', 'Salida temprana', 'Salida temprana (min)', 'Horas extra', 'Horas extra (min)',
-    'Estado', 'Checadas totales', 'Checadas efectivas', 'Intentos repetidos', 'Marcaciones', 'Jornada programada'], ...rows.map(row => [
+    'Estado', 'Checadas totales', 'Checadas efectivas', 'Intentos repetidos', 'Marcaciones',
+    'Salida desayuno', 'Entrada desayuno', 'Salida almuerzo', 'Entrada almuerzo', 'Jornada programada'], ...rows.map(row => [
     ...deviceValues(device, range), row.dateKey, String(row.employeeId), row.employeeName, row.scheduleName || 'Horario general',
-    row.shiftStart, row.shiftEnd, row.graceMinutes, row.firstPunch ? timeLabel(row.firstPunch) : '', row.lastPunch ? timeLabel(row.lastPunch) : '',
-    iso(row.firstPunch), iso(row.lastPunch), durationLabel(row.workedMinutes), row.workedMinutes, row.scheduledMinutes,
+    row.shiftStart, row.shiftEnd, row.graceMinutes, row.firstPunch ? timeLabel(row.firstPunch) : '', optionalTime(finalPunchLabel(row)),
+    iso(row.firstPunch), finalPunchLabel(row) === '-' ? '' : iso(row.lastPunch), durationLabel(row.workedMinutes), row.workedMinutes, row.scheduledMinutes,
     row.isLate ? 'Si' : 'No', row.isLate ? row.lateMinutes : 0, row.isEarlyLeave ? 'Si' : 'No', row.earlyLeaveMinutes,
     durationLabel(row.overtimeMinutes), row.overtimeMinutes, row.status, row.punchCount, row.effectivePunchCount, row.duplicatePunchCount,
     (row.punches || []).map(dateTimeLabel).join(' | '),
+    optionalTime(breakPunchLabel(row, 'desayuno', 'exit')), optionalTime(breakPunchLabel(row, 'desayuno', 'return')),
+    optionalTime(breakPunchLabel(row, 'almuerzo', 'exit')), optionalTime(breakPunchLabel(row, 'almuerzo', 'return')),
     row.isScheduled === false ? 'No' : 'Si',
   ])]);
 }

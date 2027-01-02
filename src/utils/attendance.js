@@ -16,6 +16,23 @@ export function reportBreakSettings(settings = {}) {
   };
 }
 
+export function breakPunchLabel(row, breakId, movement) {
+  if (!row.breakRulesApplied) return '-';
+  const detail = (row.breakDetails || []).find(item => item.id === breakId);
+  if (!detail) return '-';
+  if (detail.applicable === false || detail.status === 'No aplica') return 'No aplica';
+  const timestamp = movement === 'exit' ? detail.exitTimestamp : movement === 'return' ? detail.returnTimestamp : null;
+  return timestamp ? timeLabel(timestamp) : '-';
+}
+
+export function finalPunchLabel(row) {
+  if (!row.lastPunch || !(row.hasFinalPunch ?? !row.isIncomplete)) return '-';
+  const timestamp = +new Date(row.lastPunch);
+  const isBreakMovement = row.breakRulesApplied && (row.breakDetails || []).some(detail =>
+    [detail.exitTimestamp, detail.returnTimestamp].some(value => value && +new Date(value) === timestamp));
+  return isBreakMovement ? '-' : timeLabel(row.lastPunch);
+}
+
 export function todayInputValue() {
   return toInputDate(new Date());
 }
