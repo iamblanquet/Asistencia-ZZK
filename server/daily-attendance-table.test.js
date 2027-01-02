@@ -30,7 +30,8 @@ test('daily table has all four break columns in workday order and matching heade
   const html = render(rows);
   const headers = [...html.matchAll(/<th\b[^>]*>(.*?)<\/th>/g)].map(match => match[1]);
   assert.deepEqual(headers, ['Fecha', 'No.', 'Colaborador', 'Entrada', 'Salida desayuno', 'Entrada desayuno',
-    'Salida almuerzo', 'Entrada almuerzo', 'Salida', 'Trabajadas', 'Retardo', 'S. Temp.', 'Extra', 'Desc. extra', 'Estado']);
+    'Salida almuerzo', 'Entrada almuerzo', 'Salida', 'Trabajadas', 'Retardo', 'S. Temp.', 'Extra', 'Estado']);
+  assert.equal(html.includes('Desc. extra'), false);
   assert.equal((html.match(/<col\b/g) || []).length, headers.length);
   const values = cells(bodyRows(html)[0]);
   assert.equal(values.length, headers.length);
@@ -71,11 +72,44 @@ test('legacy and disabled breaks never invent times or change the fixed table co
     { ...settings, breakRules: [{ id: 'desayuno', enabled: false }, { id: 'almuerzo', enabled: false }] });
   for (const rows of [legacy, disabled]) {
     const values = cells(bodyRows(render(rows))[0]);
-    assert.equal(values.length, 15);
+    assert.equal(values.length, 14);
     assert.deepEqual(values.slice(4, 8), ['-', '-', '-', '-']);
   }
-  assert.match(render([], false), /colSpan="15"|colspan="15"/);
+  assert.match(render([], false), /colSpan="14"|colspan="14"/);
   assert.match(render([], false), /aria-sort="ascending"/);
+});
+
+test('the compact column tracks fit the table minimum and long identity/status text can wrap without clipping', () => {
+  const { parse } = require('postcss');
+  const css = parse(fs.readFileSync(path.join(root, 'src/styles.css'), 'utf8'));
+  const widths = new Map();
+  let minimum;
+  css.walkRules(rule => {
+    if (rule.selector === '.table-responsive > .daily-attendance-table') {
+      minimum = Number.parseFloat(rule.nodes.find(node => node.prop === 'min-width').value);
+      assert.equal(rule.nodes.find(node => node.prop === 'table-layout').value, 'fixed');
+    }
+    const match = rule.selector.match(/^\.daily-attendance-table \.(attendance-col-[\w-]+)$/);
+    if (match) widths.set(match[1], Number.parseFloat(rule.nodes.find(node => node.prop === 'width').value));
+  });
+  const html = render([]);
+  const tracks = [...html.matchAll(/<col class="([^"]+)"/g)].map(match => match[1]);
+  assert.equal(tracks.length, 14);
+  assert.equal(tracks.reduce((sum, name) => sum + widths.get(name), 0), minimum);
+  assert.equal(minimum, 1360);
+  for (const selector of [
+    '.table-responsive .daily-attendance-table :is(.attendance-collaborator, .attendance-id, td:last-child)',
+    '.daily-attendance-table .status-pill',
+  ]) {
+    let found = false;
+    css.walkRules(rule => {
+      if (rule.selector !== selector) return;
+      found = true;
+      assert.equal(rule.nodes.find(node => node.prop === 'white-space').value, 'normal');
+      assert.equal(rule.nodes.find(node => node.prop === 'overflow-wrap').value, 'anywhere');
+    });
+    assert.ok(found, selector);
+  }
 });
 
 test('rendering keeps IDs 2 and 52 separate, preserves input order and never changes raw punches or derived values', async () => {

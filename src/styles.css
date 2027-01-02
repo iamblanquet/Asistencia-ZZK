@@ -1488,20 +1488,20 @@ button:disabled {
   max-height: 420px;
 }
 
-.table-responsive > .daily-attendance-table { min-width: 1546px; table-layout: fixed; }
-.daily-attendance-table .attendance-col-date { width: 96px; }
-.daily-attendance-table .attendance-col-id { width: 56px; }
-.daily-attendance-table .attendance-col-name { width: 240px; }
-.daily-attendance-table .attendance-col-time { width: 84px; }
-.daily-attendance-table .attendance-col-worked { width: 104px; }
-.daily-attendance-table .attendance-col-incident { width: 88px; }
+.table-responsive > .daily-attendance-table { min-width: 1360px; table-layout: fixed; }
+.daily-attendance-table .attendance-col-date { width: 100px; }
+.daily-attendance-table .attendance-col-id { width: 52px; }
+.daily-attendance-table .attendance-col-name { width: 220px; }
+.daily-attendance-table .attendance-col-time { width: 80px; }
+.daily-attendance-table .attendance-col-worked { width: 96px; }
+.daily-attendance-table .attendance-col-incident { width: 80px; }
 .daily-attendance-table .attendance-col-extra { width: 84px; }
-.daily-attendance-table .attendance-col-break-excess { width: 106px; }
-.daily-attendance-table .attendance-col-status { width: 180px; }
-.table-responsive .daily-attendance-table th { letter-spacing: 0; white-space: normal; line-height: 1.35; }
-.table-responsive .daily-attendance-table td { font-variant-numeric: tabular-nums; }
+.daily-attendance-table .attendance-col-status { width: 168px; }
+.table-responsive .daily-attendance-table :is(th, td) { padding: 10px; }
+.table-responsive .daily-attendance-table th { letter-spacing: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+.table-responsive .daily-attendance-table td { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .daily-attendance-table :is(th, td):nth-child(n+4):not(:last-child) { text-align: center; }
-.table-responsive .daily-attendance-table .attendance-collaborator { white-space: normal; overflow-wrap: anywhere; }
+.table-responsive .daily-attendance-table :is(.attendance-collaborator, .attendance-id, td:last-child) { white-space: normal; overflow-wrap: anywhere; }
 .daily-attendance-table .attendance-break-heading { border-inline: 1px solid var(--border); }
 .daily-attendance-table .attendance-break-punch { background: color-mix(in srgb, var(--primary) 3%, transparent); white-space: nowrap; }
 .daily-attendance-table .status-pill { max-width: 100%; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; text-align: center; }
